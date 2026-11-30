@@ -12,6 +12,7 @@ import Lean.Meta.Tactic.Replace
 import Init.Omega
 import Lean.Elab.Binders
 import Lean.Meta.Tactic.Generalize
+import Lean.Elab.Tactic.RCasesMwe
 
 namespace Lean.Elab.Tactic.RCases
 open Meta Parser Tactic
