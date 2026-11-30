@@ -174,7 +174,8 @@ def declareBuiltin (forDecl : Name) (value : Expr) : CoreM Unit :=
 /--
 Returns whether some direct import of module {name}`modIdx` is marked in {name}`noNative`. The
 native initializer of a module calls those of all its direct imports, so in that case the module
-cannot have native code either.
+cannot have native code either, unless the native code comes from another build of the module, as
+for core modules during bootstrapping (see {name}`runInitAttrForMod`).
 -/
 private def hasNonNativeImport (env : Environment) (noNative : Array Bool) (modIdx : Nat) :
     Bool := Id.run do
@@ -197,8 +198,12 @@ private unsafe def runInitAttrForMod
   -- any native Lean code reachable by the interpreter (i.e. from shared
   -- libraries with their corresponding module in the Environment) must
   -- first be initialized
-  if !hasNonNativeImport env noNative modIdx then
-    let pkg? := env.getModulePackageByIdx? modIdx
+  let pkg? := env.getModulePackageByIdx? modIdx
+  -- The running binary can contain a core module (one without a package) natively although the
+  -- imported build of the module has imports without native code, e.g. the stage0 binary loading
+  -- stage1 modules. The binary can then already have run the module's native initializer at
+  -- startup, so the interpreter must not run the module's initializers again.
+  if pkg?.isNone || !hasNonNativeImport env noNative modIdx then
     if env.header.isModule then
       let initializedRuntime ← pure initRuntime <&&> runModInit (phases := .runtime) mod.module pkg?
       let initializedComptime ← runModInit (phases := .comptime) mod.module pkg?
