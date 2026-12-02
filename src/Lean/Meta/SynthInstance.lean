@@ -13,6 +13,7 @@ public import Lean.Meta.AbstractMVars
 public import Lean.Meta.Check
 import Init.While
 import Lean.Util.CollectFVars
+import Lean.Meta.FunInfo
 
 public section
 namespace Lean.Meta
@@ -1489,7 +1490,8 @@ private def synthPendingImp (mvarId : MVarId) : MetaM Bool := withIncRecDepth <|
       else
         withIncSynthPending do
           trace[Meta.synthPending] "synthPending {mkMVar mvarId}"
-          let val? ← catchInternalId isDefEqStuckExceptionId (synthInstance? mvarDecl.type (maxResultSize? := none)) (fun _ => pure none)
+          let type ← instantiateMVarFallbacks mvarDecl.type
+          let val? ← catchInternalId isDefEqStuckExceptionId (synthInstance? type (maxResultSize? := none)) (fun _ => pure none)
           match val? with
           | none     =>
             return false

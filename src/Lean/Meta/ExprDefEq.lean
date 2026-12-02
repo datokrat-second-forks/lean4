@@ -698,7 +698,11 @@ private def recordInstanceRejection (mvarType v : Expr) : MetaM Unit := do
   let msg? ← if n == threshold && msg?.isNone then
       let msg ← withoutModifyingState do
         let vType ← try inferType v catch _ => pure (mkSort .zero)
-        let (vType, mvarType) ← try addPPExplicitToExposeDiff vType mvarType catch _ => pure (vType, mvarType)
+        -- `addPPExplicitToExposeDiff` reads `pp` options with `getOptions`. The rejection can occur
+        -- inside instance synthesis, which records its dependencies; only the warning depends on
+        -- these options.
+        let (vType, mvarType) ← withTheReader Core.Context (fun ctx => { ctx with isRecordingDeps := false }) do
+          try addPPExplicitToExposeDiff vType mvarType catch _ => pure (vType, mvarType)
         addMessageContextFull m!"the assignment of{indentExpr v}\nof type{indentExpr vType}\n\
           to an instance metavariable of type{indentExpr mvarType}"
       pure (some msg)
@@ -2583,6 +2587,10 @@ partial def isExprDefEqAuxImpl (t : Expr) (s : Expr) : MetaM Bool := withIncRecD
     else
       return m!"{t} =?= {s}") do
   checkSystem "isDefEq"
+  if let some t ← redirectToMVarFallback? t then
+    return (← Meta.isExprDefEqAux t s)
+  if let some s ← redirectToMVarFallback? s then
+    return (← Meta.isExprDefEqAux t s)
   whenUndefDo (isDefEqQuick t s) do
   whenUndefDo (isDefEqProofIrrel t s) do
   /-
@@ -2635,6 +2643,8 @@ partial def isExprDefEqAuxImpl (t : Expr) (s : Expr) : MetaM Bool := withIncRecD
     -/
     let t ← instantiateMVars t
     let s ← instantiateMVars s
+    if (← hasMVarWithFallback t <||> hasMVarWithFallback s) then
+      return (← isExprDefEqExpensive t s)
     let numPostponed ← getNumPostponed
     let k ← mkCacheKey t s
     match (← getCachedResult k) with

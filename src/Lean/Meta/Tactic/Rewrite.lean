@@ -11,6 +11,7 @@ public import Lean.Meta.MatchUtil
 public import Lean.Meta.KAbstract
 public import Lean.Meta.Tactic.Apply
 public import Lean.Meta.BinderNameHint
+import Lean.Meta.AbstractMVars
 
 public section
 
@@ -109,17 +110,84 @@ where
         unless (← whnf (← inferType b)).isSort do throwError "type expected"
 
 /--
-Rewrite `e` using `heq` in the context of `mvarId`.
-Returns the result of the rewrite, the metavariable `mvarId` is not assigned.
+A rewrite rule instantiated with a split telescope (see `mkSplitTelescope?`). The metavariables that
+the rule `heq` contained before are parameters as well, since the elaborator has already instantiated
+the leading implicit parameters of a theorem.
 -/
-def _root_.Lean.MVarId.rewrite (mvarId : MVarId) (e : Expr) (heq : Expr)
-    (symm : Bool := false) (config := { : Rewrite.Config }) : MetaM RewriteResult :=
+private structure SplitRewriteRule where
+  heq         : Expr
+  newMVars    : Array Expr
+  binderInfos : Array BinderInfo
+  heqType     : Expr
+  fallbacks   : Array (MVarId × MVarId)
+  /-- The metavariables of the original rule, with the metavariables that replace them in `heq`. -/
+  abstracted  : Array (MVarId × MVarId)
+
+private def splitRewriteRule? (heq : Expr) (numParams : Nat) : MetaM (Option SplitRewriteRule) := do
+  unless rewrite.splitInstMVars.get (← getOptions) do return none
+  unless (← instanceTypeCheckIsStrict) do return none
+  try
+    -- For a named argument after an omitted one, the elaborator produces `fun a => thm a (?m a)`.
+    -- The metavariables of such a term are functions, and the split does not handle them yet.
+    if (← instantiateMVars heq).isLambda then return none
+    let abs ← abstractMVars heq (levels := false)
+    let k := abs.mvars.size
+    let lctx ← getLCtx
+    let mut bis := #[]
+    for mvar in abs.mvars do
+      -- These metavariables do not stay meaningful as parameters.
+      if (← mvar.mvarId!.isDelayedAssigned) then return none
+      if (← mvar.mvarId!.getDecl).lctx.any (!lctx.contains ·.fvarId) then return none
+      match (← mvar.mvarId!.getKind) with
+      | .natural => bis := bis.push BinderInfo.default
+      | .synthetic =>
+        -- An instance metavariable that the elaborator created under a binder is a function. The
+        -- split does not handle the higher-order patterns that it leads to.
+        if (← whnfR (← instantiateMVars (← mvar.mvarId!.getType))).isForall then return none
+        bis := bis.push BinderInfo.instImplicit
+      | .syntheticOpaque => return none
+    let rec setBinderInfos (e : Expr) (i : Nat) : Expr :=
+      match e with
+      | .lam n d b bi => if h : i < bis.size then .lam n d (setBinderInfos b (i+1)) bis[i] else .lam n d b bi
+      | e => e
+    let absHeq := setBinderInfos abs.expr 0
+    let some info ← mkSplitTelescope? (← inferType absHeq) [] (allowIff := true) | return none
+    unless (info.fallback.filter (·.isNone)).size == k + numParams do return none
+    let (xs, xbis, heqType, fallbacks) ← info.instantiate []
+    return some {
+      heq := mkAppN (absHeq.beta (xs.extract 0 k)) (xs.extract k xs.size)
+      newMVars := xs.extract k xs.size
+      binderInfos := xbis.extract k xbis.size
+      heqType, fallbacks
+      abstracted := (abs.mvars.map (·.mvarId!)).zip ((xs.extract 0 k).map (·.mvarId!)) }
+  catch _ => return none
+
+/--
+Assigns the metavariables of the original rule. The elaborator later synthesizes each pending
+instance metavariable from its declared type, which contains the one original metavariable for a
+split parameter. So a pending instance metavariable gets the type of its replacement, which contains
+the spelling of its instance group.
+-/
+private def SplitRewriteRule.assignAbstracted (split : SplitRewriteRule) : MetaM Unit := do
+  for (orig, new) in split.abstracted do
+    unless (← orig.isAssigned) do
+      if (← orig.getKind) matches .synthetic then
+        orig.setType (← instantiateMVars (← new.getType))
+      orig.assign (← instantiateMVars (mkMVar new))
+
+private def rewriteCore (mvarId : MVarId) (e : Expr) (heq : Expr)
+    (symm : Bool) (config : Rewrite.Config) (useSplit : Bool) : MetaM RewriteResult :=
   mvarId.withContext do
     mvarId.checkNotAssigned `rewrite
     let heqIn := heq
     let heqType ← instantiateMVars (← inferType heq)
     let (newMVars, binderInfos, heqType) ← forallMetaTelescopeReducing heqType
     let heq := mkAppN heq newMVars
+    let (heq, newMVars, binderInfos, heqType, split?) ←
+      match (← if useSplit then splitRewriteRule? heqIn newMVars.size else pure none) with
+      | some split => pure (split.heq, split.newMVars, split.binderInfos, split.heqType, some split)
+      | none => pure (heq, newMVars, binderInfos, heqType, none)
+    let fallbacks := split?.elim #[] (·.fallbacks)
     let cont (heq heqType : Expr) : MetaM RewriteResult := do
       match (← matchEq? heqType) with
       | none =>
@@ -131,11 +199,16 @@ def _root_.Lean.MVarId.rewrite (mvarId : MVarId) (e : Expr) (heq : Expr)
           if lhs.getAppFn.isMVar then
             throwError "Invalid rewrite argument: The pattern to be substituted is a metavariable (`{lhs}`) in this equality{indentExpr heqType}"
           let e ← instantiateMVars e
-          let eAbst ← withConfig (fun oldConfig => { config, oldConfig with }) <| kabstract e lhs config.occs
+          let eAbst ← withMVarFallbacks fallbacks <|
+            withConfig (fun oldConfig => { config, oldConfig with }) <|
+              kabstract e lhs config.occs (post := resolveMVarFallbacks fallbacks)
           unless eAbst.hasLooseBVars do
             let (tgt, pat) ← withConfig (fun oldConfig => { config, oldConfig with }) <|
               addPPExplicitToExposeDiff e lhs
             throwTacticEx `rewrite mvarId m!"Did not find an occurrence of the pattern{indentExpr pat}\nin the target expression{indentExpr tgt}"
+          unless (← resolveMVarFallbacks fallbacks) do
+            throwTacticEx `rewrite mvarId m!"The occurrence of the pattern{indentExpr lhs}\nuses spellings of a parameter that do not agree at `.implicit` transparency"
+          if let some split := split? then split.assignAbstracted
           -- construct rewrite proof
           let eNew := eAbst.instantiate1 rhs
           let eNew ← instantiateMVars eNew
@@ -191,5 +264,24 @@ def _root_.Lean.MVarId.rewrite (mvarId : MVarId) (e : Expr) (heq : Expr)
       cont heq heqType
     | none =>
       cont heq heqType
+
+/--
+Rewrite `e` using `heq` in the context of `mvarId`.
+Returns the result of the rewrite, the metavariable `mvarId` is not assigned.
+-/
+def _root_.Lean.MVarId.rewrite (mvarId : MVarId) (e : Expr) (heq : Expr)
+    (symm : Bool := false) (config := { : Rewrite.Config }) : MetaM RewriteResult := do
+  unless rewrite.splitInstMVars.get (← getOptions) && (← instanceTypeCheckIsStrict) do
+    return (← rewriteCore mvarId e heq symm config (useSplit := false))
+  -- Without the split, `isDefEq` accepts some instances through instance synthesis that the split
+  -- rejects because their spellings do not agree at `.implicit` transparency.
+  let s ← saveState
+  try
+    rewriteCore mvarId e heq symm config (useSplit := true)
+  catch ex =>
+    if ex.isRuntime then throw ex
+    s.restore
+    trace[Meta.splitInstMVars] "`rw` failed with split metavariables, retrying without"
+    rewriteCore mvarId e heq symm config (useSplit := false)
 
 end Lean.Meta

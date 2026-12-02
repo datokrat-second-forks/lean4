@@ -26,8 +26,11 @@ metavariables appearing in `p` (or `e`) may become instantiated,
 affecting the possibility of subsequent matches.
 For matches that are not included in the `occs` parameter, the metavariable context is rolled back
 to prevent blocking subsequent matches which require different instantiations.
+
+A subterm only is a match if `post` returns `true` after the unification with `p`.
 -/
-def kabstract (e : Expr) (p : Expr) (occs : Occurrences := .all) : MetaM Expr := do
+def kabstract (e : Expr) (p : Expr) (occs : Occurrences := .all)
+    (post : MetaM Bool := pure true) : MetaM Expr := do
   let e ← instantiateMVars e
   if p.isFVar && occs == Occurrences.all then
     return e.abstract #[p] -- Easy case
@@ -62,7 +65,10 @@ def kabstract (e : Expr) (p : Expr) (occs : Occurrences := .all) : MetaM Expr :=
         -- so that it can be rolled back unless `occs.contains i`.
         let mctx ← getMCtx
         if (← isDefEq e p) then
-          if occs.contains i then
+          if !(← post) then
+            setMCtx mctx
+            visitChildren ()
+          else if occs.contains i then
             set (i+1, ({} : Std.HashSet Expr))
             return mkBVar offset
           else

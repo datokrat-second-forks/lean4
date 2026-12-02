@@ -17,6 +17,7 @@ public import Lean.Meta.TransparencyMode
 import Init.Data.Range.Polymorphic.Iterators
 import all Lean.Environment  -- for accessing `Environment.synthCacheRaw?`
 import Init.While
+import Lean.Util.CollectMVars
 
 public section
 
@@ -576,6 +577,21 @@ def UnfoldCache.insert (c : UnfoldCache) (k : ExprStructEq) (v : Expr) : UnfoldC
     { new := ({} : PersistentExprStructMap Expr).insert k v, old := c.new, newSize := 1 }
 
 /--
+The statement of a theorem in which some parameters are split by instance group, see
+`Lean.Meta.getSplitTelescope?`. `type` is a telescope `∀ ys, lhs = rhs` that extends the telescope
+of the theorem: after each split parameter follows one copy of it per instance group. The copies
+replace the parameter at the positions of their group. `type` is in general not type-correct,
+because a copy and its parameter are different bound variables.
+-/
+structure SplitTelescopeInfo where
+  levelParams : List Name
+  type        : Expr
+  /-- One entry per binder of `type`: `none` for a parameter of the theorem, and `some i` for a
+  copy of the parameter at binder `i`. -/
+  fallback    : Array (Option Nat)
+  deriving Inhabited
+
+/--
 Cache datastructures for type inference, type class resolution, whnf, and definitional equality.
 -/
 structure Cache where
@@ -591,6 +607,8 @@ structure Cache where
   application and the environment, whose existing constants never change.
   -/
   unfold         : UnfoldCache := {}
+  /-- Results of `getSplitTelescope?`, by the proof term of the theorem. -/
+  splitTelescope : PersistentHashMap Expr (Option SplitTelescopeInfo) := {}
   deriving Inhabited
 
 /--
@@ -735,6 +753,15 @@ structure Context where
   metavariables
   -/
   cacheInferType : Bool := true
+  /--
+  Maps a metavariable that stands for one instance group of a theorem parameter to the
+  metavariable of the parameter itself (its fallback). At `.implicit` transparency or higher,
+  `isDefEq` continues with the fallback when it meets such a metavariable unassigned. See
+  `withMVarFallbacks`.
+  -/
+  mvarFallbacks : MVarIdMap MVarId := {}
+  /-- The inverse of `mvarFallbacks`: the metavariables that have the given fallback. -/
+  mvarViews : MVarIdMap (Array MVarId) := {}
 deriving Inhabited
 
 def Context.config (c : Context) : Config := c.keyedConfig.config
@@ -902,16 +929,16 @@ def resetCache : MetaM Unit :=
   modifyCache fun _ => {}
 
 @[inline] def modifyInferTypeCache (f : InferTypeCache → InferTypeCache) : MetaM Unit :=
-  modifyCache fun ⟨ic, c1, c2, c3, c4, c5, c6⟩ => ⟨f ic, c1, c2, c3, c4, c5, c6⟩
+  modifyCache fun ⟨ic, c1, c2, c3, c4, c5, c6, c7⟩ => ⟨f ic, c1, c2, c3, c4, c5, c6, c7⟩
 
 @[inline] def modifyDefEqTransientCache (f : DefEqCache → DefEqCache) : MetaM Unit :=
-  modifyCache fun ⟨c1, c2, c3, c4, defeqTrans, c5, c6⟩ => ⟨c1, c2, c3, c4, f defeqTrans, c5, c6⟩
+  modifyCache fun ⟨c1, c2, c3, c4, defeqTrans, c5, c6, c7⟩ => ⟨c1, c2, c3, c4, f defeqTrans, c5, c6, c7⟩
 
 @[inline] def modifyDefEqPermCache (f : DefEqCache → DefEqCache) : MetaM Unit :=
-  modifyCache fun ⟨c1, c2, c3, c4, c5, defeqPerm, c6⟩ => ⟨c1, c2, c3, c4, c5, f defeqPerm, c6⟩
+  modifyCache fun ⟨c1, c2, c3, c4, c5, defeqPerm, c6, c7⟩ => ⟨c1, c2, c3, c4, c5, f defeqPerm, c6, c7⟩
 
 @[inline] def modifyUnfoldCache (f : UnfoldCache → UnfoldCache) : MetaM Unit :=
-  modifyCache fun ⟨c1, c2, c3, c4, c5, c6, unfold⟩ => ⟨c1, c2, c3, c4, c5, c6, f unfold⟩
+  modifyCache fun ⟨c1, c2, c3, c4, c5, c6, unfold, c7⟩ => ⟨c1, c2, c3, c4, c5, c6, f unfold, c7⟩
 
 def mkExprConfigCacheKey (expr : Expr) : MetaM ExprConfigCacheKey :=
   return { expr, configKey := (← read).configKey }
@@ -2376,6 +2403,54 @@ def _root_.Lean.MVarId.freshenLCtxUserNamesSinceIdx [MonadMCtx n] [MonadLiftT Me
 def normalizeLevel (u : Level) : MetaM Level := do
   let u ← instantiateLevelMVars u
   pure u.normalize
+
+/-- Executes `x` with the pairs `(mvarId, fallback)` added to `Context.mvarFallbacks`. -/
+@[inline] def withMVarFallbacks (pairs : Array (MVarId × MVarId)) : n α → n α :=
+  mapMetaM <| withReader fun ctx =>
+    if pairs.isEmpty then ctx else
+      { ctx with
+        mvarFallbacks := pairs.foldl (init := ctx.mvarFallbacks) fun m (mvarId, fallback) =>
+          m.insert mvarId fallback
+        mvarViews := pairs.foldl (init := ctx.mvarViews) fun m (mvarId, fallback) =>
+          m.insert fallback ((m.getD fallback #[]).push mvarId) }
+
+/--
+Does `e` contain a metavariable that has a fallback or is one? A comparison of such a term at
+`.implicit` transparency or higher depends on the values of the other metavariables with the same
+fallback, so its result must not go into the `isDefEq` cache.
+-/
+def hasMVarWithFallback (e : Expr) : MetaM Bool := do
+  let ctx ← read
+  if ctx.mvarFallbacks.isEmpty || !e.hasExprMVar then return false
+  return (e.find? fun
+    | .mvar mvarId => ctx.mvarFallbacks.contains mvarId || ctx.mvarViews.contains mvarId
+    | _ => false).isSome
+
+/--
+The value that `mvarId` shares with its fallback and with the other metavariables of that fallback
+at `.implicit` transparency or higher: the value of the fallback if `mvarId` has one, else the value
+of the first assigned metavariable with the same fallback. Returns `none` if there is no such value
+that does not contain `mvarId`.
+-/
+def getSharedMVarValue? (mvarId : MVarId) : MetaM (Option Expr) := do
+  let ctx ← read
+  if ctx.mvarFallbacks.isEmpty then return none
+  let usable (val : Expr) : Bool := !(val.collectMVars {}).result.contains mvarId
+  let fallback := (ctx.mvarFallbacks.get? mvarId).getD mvarId
+  if fallback != mvarId then
+    let val ← instantiateMVars (mkMVar fallback)
+    if !val.isMVar then
+      return if usable val then some val else none
+  let some views := ctx.mvarViews.get? fallback | return none
+  for view in views do
+    if view != mvarId && (← view.isAssigned) then
+      let val ← instantiateMVars (mkMVar view)
+      if usable val then return some val
+  -- No value yet: an unassigned view is at least the same metavariable as its fallback.
+  if fallback != mvarId then
+    let val ← instantiateMVars (mkMVar fallback)
+    if usable val then return some val
+  return none
 
 /-- `whnf` with reducible transparency.-/
 def whnfR (e : Expr) : MetaM Expr :=

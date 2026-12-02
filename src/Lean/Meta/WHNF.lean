@@ -449,7 +449,10 @@ end
   | .mvar mvarId   =>
     match (← getExprMVarAssignment? mvarId) with
     | some v => whnfEasyCases v k
-    | none   => return e
+    | none   =>
+      match (← getSharedMVarValue? mvarId) with
+      | some v => if v.isMVar then return e else whnfEasyCases v k
+      | none   => return e
 
 @[specialize] private def deltaDefinition (c : ConstantInfo) (lvls : List Level)
     (failK : Unit → MetaM α) (successK : Expr → MetaM α) : MetaM α := do

@@ -113,11 +113,48 @@ private def useImplicitDefEqProof (thm : SimpTheorem) : SimpM Bool := do
   else
     return false
 
-private def tryTheoremCore (lhs : Expr) (xs : Array Expr) (bis : Array BinderInfo) (val : Expr) (type : Expr) (e : Expr) (thm : SimpTheorem) (numExtraArgs : Nat) : SimpM (Option Result) := do
+/--
+The statement of a simp theorem, instantiated with metavariables: the proof `val` at fresh universe
+levels, the metavariables `xs` for its parameters with their binder annotations, the statement
+`type` of the form `lhs = rhs`, and the pairs for `withMVarFallbacks` (see `getSplitTelescope?`;
+empty if no parameter is split).
+-/
+private structure InstantiatedTheorem where
+  val       : Expr
+  xs        : Array Expr
+  bis       : Array BinderInfo
+  type      : Expr
+  fallbacks : Array (MVarId × MVarId) := #[]
+  /-- Set when the unification succeeds, but the spellings of a split parameter do not agree. -/
+  disagree? : Option (IO.Ref Bool) := none
+
+private def instantiateTheorem (thm : SimpTheorem) (useSplit := true) : MetaM InstantiatedTheorem := do
+  if useSplit && simp.splitInstMVars.get (← getOptions) && (← instanceTypeCheckIsStrict) then
+    if let some info ← getSplitTelescope? thm.proof thm.levelParams then
+      let us ← info.levelParams.mapM fun _ => mkFreshLevelMVar
+      let val := if thm.proof.isConst && thm.levelParams.isEmpty then
+        thm.proof.updateConst! us
+      else
+        thm.proof.instantiateLevelParams info.levelParams us
+      let (xs, bis, type, fallbacks) ← info.instantiate us
+      return { val, xs, bis, type, fallbacks }
+  let val  ← thm.getValue
+  let type ← inferType val
+  let (xs, bis, type) ← forallMetaTelescopeReducing type
+  let type ← whnf (← instantiateMVars type)
+  return { val, xs, bis, type }
+
+private def tryTheoremCore (lhs : Expr) (xs : Array Expr) (bis : Array BinderInfo) (val : Expr) (type : Expr) (e : Expr) (thm : SimpTheorem) (numExtraArgs : Nat)
+    (fallbacks : Array (MVarId × MVarId) := #[]) (disagree? : Option (IO.Ref Bool) := none) :
+    SimpM (Option Result) := do
   recordTriedSimpTheorem thm.origin
   let rec go (e : Expr) : SimpM (Option Result) := do
     trace[Debug.Meta.Tactic.simp] "trying {← ppSimpTheorem thm} to rewrite{indentExpr e}"
-    if (← withSimpMetaConfig <| isDefEq lhs e) then
+    if (← withMVarFallbacks fallbacks <| withSimpMetaConfig <| isDefEq lhs e) then
+      unless (← resolveMVarFallbacks fallbacks) do
+        trace[Meta.Tactic.simp.unify] "{← ppSimpTheorem thm}, the spellings of a parameter do not agree"
+        if let some ref := disagree? then ref.set true
+        return none
       unless (← synthesizeArgs thm.origin bis xs) do
         return none
       let proof? ← if (← useImplicitDefEqProof thm) then
@@ -141,6 +178,19 @@ private def tryTheoremCore (lhs : Expr) (xs : Array Expr) (bis : Array BinderInf
           {indentExpr type}\nto{indentExpr e}\nas the result is structurally equal \
           to the original expression"
         return none
+      /-
+      With a split telescope, the right side has the spelling of each instance group. If `e` is the
+      right side up to these spellings, the theorem only changes spellings in `e`, and other steps
+      (for example a simproc on a type argument) can change them back.
+      -/
+      unless fallbacks.isEmpty do
+        let rhsUniform ← instantiateMVars <| type.appArg!.replace fun
+          | .mvar mvarId => (fallbacks.find? (·.1 == mvarId)).map (mkMVar ·.2)
+          | _ => none
+        if (← instantiateMVars e) == rhsUniform then
+          trace[Debug.Meta.Tactic.simp] "Not applying {← ppSimpTheorem thm} to{indentExpr e}\nas the \
+            result is equal to the original expression up to the spellings of split parameters"
+          return none
       if thm.perm then
         /-
         We use `.reduceSimpleOnly` because this is how we indexed the discrimination tree.
@@ -176,29 +226,41 @@ private def tryTheoremCore (lhs : Expr) (xs : Array Expr) (bis : Array BinderInf
       return none
     r.addExtraArgs extraArgs
 
-def tryTheoremWithExtraArgs? (e : Expr) (thm : SimpTheorem) (numExtraArgs : Nat) : SimpM (Option Result) :=
+/--
+Runs `k` with `thm` instantiated with its split telescope, if it has one. If the unification then
+succeeds, but the spellings of a split parameter do not agree, runs `k` again without the split:
+`isDefEq` accepts some instances through instance synthesis that the split rejects.
+-/
+private def withInstantiatedTheorem (thm : SimpTheorem)
+    (k : InstantiatedTheorem → SimpM (Option Result)) : SimpM (Option Result) :=
   withNewMCtxDepth do
-    let val  ← thm.getValue
-    let type ← inferType val
-    let (xs, bis, type) ← forallMetaTelescopeReducing type
-    let type ← whnf (← instantiateMVars type)
+    let inst ← instantiateTheorem thm
+    if inst.fallbacks.isEmpty then
+      k inst
+    else
+      let ref ← IO.mkRef false
+      match (← k { inst with disagree? := some ref }) with
+      | some r => return some r
+      | none =>
+        unless (← ref.get) do return none
+        trace[Meta.splitInstMVars] "{← ppSimpTheorem thm}: retrying without split metavariables"
+        k (← instantiateTheorem thm (useSplit := false))
+
+def tryTheoremWithExtraArgs? (e : Expr) (thm : SimpTheorem) (numExtraArgs : Nat) : SimpM (Option Result) :=
+  withInstantiatedTheorem thm fun { val, xs, bis, type, fallbacks, disagree? } => do
     let lhs := type.appFn!.appArg!
-    tryTheoremCore lhs xs bis val type e thm numExtraArgs
+    tryTheoremCore lhs xs bis val type e thm numExtraArgs fallbacks disagree?
 
 def tryTheorem? (e : Expr) (thm : SimpTheorem) : SimpM (Option Result) := do
-  withNewMCtxDepth do
-    let val  ← thm.getValue
-    let type ← inferType val
-    let (xs, bis, type) ← forallMetaTelescopeReducing type
-    let type ← whnf (← instantiateMVars type)
+  withInstantiatedTheorem thm fun { val, xs, bis, type, fallbacks, disagree? } => do
     let lhs := type.appFn!.appArg!
-    match (← tryTheoremCore lhs xs bis val type e thm 0) with
+    match (← tryTheoremCore lhs xs bis val type e thm 0 fallbacks disagree?) with
     | some result => return some result
     | none =>
       let lhsNumArgs := lhs.getAppNumArgs
       let eNumArgs   := e.getAppNumArgs
       if eNumArgs > lhsNumArgs then
-        tryTheoremCore lhs xs bis val type e thm (eNumArgs - lhsNumArgs)
+        tryTheoremCore lhs xs bis val type e thm (eNumArgs - lhsNumArgs) fallbacks disagree?
       else
         return none
 
@@ -255,14 +317,10 @@ where
       for thm in candidates do
         checkSystem "simp"
         unless inErasedSet thm || (rflOnly && !(thm.rfl || (useBackward && thm.backwardRfl))) do
-          let result? ← withNewMCtxDepth do
-            let val  ← thm.getValue
-            let type ← inferType val
-            let (xs, bis, type) ← forallMetaTelescopeReducing type
-            let type ← whnf (← instantiateMVars type)
+          let result? ← withInstantiatedTheorem thm fun { val, xs, bis, type, fallbacks, disagree? } => do
             let lhs := type.appFn!.appArg!
             let lhsNumArgs := lhs.getAppNumArgs
-            tryTheoremCore lhs xs bis val type e thm (numArgs - lhsNumArgs)
+            tryTheoremCore lhs xs bis val type e thm (numArgs - lhsNumArgs) fallbacks disagree?
           if let some result := result? then
             trace[Debug.Meta.Tactic.simp] "rewrite result {e} => {result.expr}"
             if rflOnly && !thm.rfl && thm.backwardRfl then
