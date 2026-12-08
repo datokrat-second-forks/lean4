@@ -7,6 +7,7 @@ module
 
 prelude
 public import Lean.Structure
+public import Lean.Meta.VirtualStructure
 public import Lean.Util.Recognizers
 public import Lean.Util.SafeExponentiation
 public import Lean.Meta.GetUnfoldableConst
@@ -398,6 +399,13 @@ mutual
               if let some mvarId ← getStuckMVar? (← whnf major) then
                 return mvarId
             return none
+          -- `+defeq` structure projections behave like `.proj` nodes, which are stuck iff their
+          -- major is.
+          else if let some projInfo ← getVirtualProjInfo? fName then
+            if let some major := args[projInfo.numParams]? then
+              getStuckMVar? (← whnf major)
+            else
+              return none
           else
             return none
       | .proj _ _ e => getStuckMVar? (← whnf e)
@@ -589,6 +597,27 @@ def reduceProj? (e : Expr) : MetaM (Option Expr) := do
   | _           => return none
 
 /--
+Reduces `N.proj (N.mk a)` to `a` for a `+defeq` structure `N`, like `reduceProj?` for a structure
+and regardless of the irreducibility of `N.mk` and `N.proj`. `whnfMajor` puts the major premise in
+normal form; callers honoring `Meta.Config.proj` pass the reducer that `.proj` mode selects.
+-/
+def reduceVirtualProjCore? (e : Expr) (whnfMajor : Expr → MetaM Expr) : MetaM (Option Expr) := do
+  let .const projName _ := e.getAppFn | return none
+  let some projInfo ← getVirtualProjInfo? projName | return none
+  let args := e.getAppArgs
+  let some majorArg := args[projInfo.numParams]? | return none
+  let major ← whnfMajor majorArg
+  let .const ctorName _ := major.getAppFn | return none
+  unless ctorName == projInfo.ctorName && major.getAppNumArgs == projInfo.numParams + 1 do
+    return none
+  -- The projection may be over-applied if the wrapped value is a function.
+  return some (mkAppN major.appArg! (args.extract (projInfo.numParams + 1)))
+
+/-- `reduceVirtualProjCore?` with the major premise reduced by `whnf`, mirroring `project?`. -/
+def reduceVirtualProj? (e : Expr) : MetaM (Option Expr) :=
+  reduceVirtualProjCore? e whnf
+
+/--
   Auxiliary method for reducing terms of the form `?m t_1 ... t_n` where `?m` is delayed assigned.
   Recall that we can only expand a delayed assignment when all holes/metavariables in the assigned value have been "filled".
 -/
@@ -690,6 +719,8 @@ where
           go eNew
         else
           let e := if f == f' then e else e.updateFn f'
+          -- `whnfCore` leaves `N.proj (N.mk a)` alone for a `+defeq` structure `N`, as it leaves
+          -- a real structure's projection function alone: both reduce in `unfoldDefinition?`.
           unless cfg.iota do return e
           match (← reduceMatcher? e) with
           | .reduced eNew => go eNew
@@ -952,6 +983,21 @@ private def unfoldDefault (fInfo : ConstantInfo) (us : List Level) (e : Expr) : 
       recordUnfoldAxiom fInfo.name
     return none
 
+/--
+Reduces `N.proj (N.mk a)` for a `+defeq` structure `N` at delta level. A real projection *function*
+is an ordinary definition, so `whnf` unfolds it and then reduces the resulting `.proj` node
+according to `Meta.Config.proj`. A `+defeq` structure's projection is `@[irreducible]` and has no
+`.proj` node, so both steps happen here at once, with the major premise reduced the way
+`Meta.Config.proj` prescribes. As with a real projection function, `whnfCore` does not do this
+step, so `isDefEq` compares the arguments of two applications of `N.proj` before it reduces them.
+-/
+def reduceVirtualProjWithDelta? (e : Expr) : MetaM (Option Expr) := do
+  match (← getConfig).proj with
+  | .no            => return none
+  | .yes           => reduceVirtualProjCore? e whnfCore
+  | .yesWithDelta  => reduceVirtualProjCore? e whnf
+  | .yesWithDeltaI => reduceVirtualProjCore? e whnfAtMostI
+
 mutual
   /--
   Unfold definition using "smart unfolding" if possible.
@@ -960,7 +1006,11 @@ mutual
   partial def unfoldDefinition? (e : Expr) (ignoreTransparency := false) : MetaM (Option Expr) :=
     match e with
     | .app f _ =>
-      matchConstAux (ignoreTransparency := ignoreTransparency) f.getAppFn (fun _ => unfoldProjInstWhenInstances? e) fun fInfo fLvls => do
+      -- `+defeq` structure projections are `@[irreducible]`, so they always take this branch
+      let onFailure (_ : Unit) : MetaM (Option Expr) := do
+        if let some e' ← reduceVirtualProjWithDelta? e then return some e'
+        unfoldProjInstWhenInstances? e
+      matchConstAux (ignoreTransparency := ignoreTransparency) f.getAppFn onFailure fun fInfo fLvls => do
         if fInfo.levelParams.length != fLvls.length then
           return none
         else

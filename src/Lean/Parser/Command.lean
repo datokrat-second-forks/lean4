@@ -299,8 +299,18 @@ def structFields         := leading_parser
       structInstBinder <|> structSimpleBinder)
 def structCtor           := leading_parser
   atomic (ppIndent (declModifiers true >> ident >> many (ppSpace >> Term.bracketedBinder) >> " :: "))
+/--
+The options of `structure`, as in `structure +defeq` (see `Lean.Meta.Command.StructureConfig`): a
+`Term.optConfig` node that accepts an antiquotation only as `$cfg:optConfig`, so that `$n` in the
+quotation `structure $n where ...` is the structure's name.
+-/
+def structureConfig : Parser :=
+  withAntiquot (mkAntiquot "optConfig" ``Term.optConfig (anonymous := false)) <|
+    leadingNode ``Term.optConfig maxPrec <|
+      -- The item parsers accept unannotated antiquotations.
+      many (checkColGt >> notFollowedBy "$" "antiquotation" >> Term.configItem)
 def structureTk          := leading_parser
-  "structure "
+  "structure " >> structureConfig
 def classTk              := leading_parser
   "class "
 def structParent        := leading_parser

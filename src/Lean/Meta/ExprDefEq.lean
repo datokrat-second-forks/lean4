@@ -234,6 +234,22 @@ private def etaReduceRecursor? (a : Expr) : MetaM (Option Expr) := do
         return none
       reduceRec recVal afn.constLevels! (args ++ xs) (fun _ => pure none) (fun e => return (← mkLambdaFVars xs e))
 
+/--
+`isDefEqEtaStruct` for `+defeq` structures: reduces `a =?= N.mk params arg` to
+`N.proj params a =?= arg`, unless `a` is an `N.mk` application as well, which `isDefEqArgs` handles.
+-/
+private def isDefEqVirtualEtaStruct (a b : Expr) : MetaM Bool := do
+  let .const ctorName us := b.getAppFn | return false
+  let some info ← getVirtualCtorInfo? ctorName | return false
+  unless ← useEtaStruct info.typeName do return false
+  unless b.getAppNumArgs == info.numParams + 1 do return false
+  if a.getAppFn.isConstOf ctorName then return false
+  if (← isDefEq (← inferType a) (← inferType b)) then
+    let params := b.getAppArgs.extract 0 info.numParams
+    checkpointDefEq <| isDefEq (mkApp (mkAppN (mkConst info.projName us) params) a) b.appArg!
+  else
+    return false
+
 /-- Try to solve `a := (fun x => t) =?= b` by eta-expanding `b`,
   resulting in `t =?= b x` (with a fresh free variable `x`).
   We also eta-expand `b` when it is a partial application of a recursor of k-like and structure type.
@@ -1613,7 +1629,13 @@ private def processAssignment' (mvarApp : Expr) (v : Expr) : MetaM Bool := do
 
 private def isDeltaCandidate? (t : Expr) : MetaM (Option ConstantInfo) := do
   match t.getAppFn with
-  | .const c _ => getUnfoldableConst? c
+  | .const c _ =>
+    if let some info ← getUnfoldableConst? c then return some info
+    -- A `+defeq` structure's projection is `@[irreducible]`, but `unfoldDefinition?` still
+    -- reduces it on a constructor application, just as it unfolds a real structure's projection
+    -- function.
+    if (← getVirtualProjInfo? c).isSome then return (← getEnv).find? c
+    return none
   | _ => pure none
 
 /-- Auxiliary method for isDefEqDelta -/
@@ -2477,6 +2499,33 @@ private def isDefEqAppFallback (t : Expr) (s : Expr) : MetaM Bool := do
       Meta.throwIsDefEqStuck
     return false
 
+/--
+Virtual analog of `isDefEqProj.isDefEqSingleton` for the projections of `+defeq` structures: solves
+`projName params (?m ...) =?= v` as `?m ... =?= ctorName params v`.
+
+Like the other eta rules, this is a last resort: the assignment it manufactures is definitionally
+equal to any competing one but syntactically larger, so whenever the other side can be brought into
+the form `projName params w` we prefer `?m ... =?= w`. A real structure's projection only reaches
+`isDefEqProj.isDefEqSingleton` as a `.proj` node, i.e. after `whnfCore`, lazy delta reduction and
+`isDefEqApp` have had their turn; hence the call site below and the check declining an application
+of the same projection, which `isDefEqApp` solves first-order.
+-/
+private def isDefEqVirtualProj (t v : Expr) : MetaM Bool := do
+  let .const projName us := t.getAppFn | return false
+  let some info ← getVirtualProjInfo? projName | return false
+  -- As in `isDefEqProj.isDefEqSingleton`, see issue #2011.
+  if isClass (← getEnv) info.typeName then return false
+  unless t.getAppNumArgs == info.numParams + 1 do return false
+  if v.isAppOfArity projName (info.numParams + 1) then return false
+  let s ← whnf (t.getArg! info.numParams)
+  let sFn := s.getAppFn
+  unless sFn.isMVar do return false
+  if (← isAssignable sFn) then
+    let params := t.getAppArgs.extract 0 info.numParams
+    processAssignment' s (mkApp (mkAppN (mkConst info.ctorName us) params) v)
+  else
+    return false
+
 private def isExprDefEqExpensive (t : Expr) (s : Expr) : MetaM Bool := do
   whenUndefDo (isDefEqEta t s) do
   whenUndefDo (isDefEqEta s t) do
@@ -2496,6 +2545,9 @@ private def isExprDefEqExpensive (t : Expr) (s : Expr) : MetaM Bool := do
     -- which is very costly because it requires us to unify the fields.
     if (← (isDefEqEtaStruct t s <||> isDefEqEtaStruct s t)) then
       return true
+    if (← (isDefEqVirtualEtaStruct t s <||> isDefEqVirtualEtaStruct s t)) then
+      return true
+    if (← (isDefEqVirtualProj t s <||> isDefEqVirtualProj s t)) then return true
     if t.isConst && s.isConst then
       if t.constName! == s.constName! then isListLevelDefEqAux t.constLevels! s.constLevels! else return false
     else if (← pure t.isApp <&&> pure s.isApp) then
