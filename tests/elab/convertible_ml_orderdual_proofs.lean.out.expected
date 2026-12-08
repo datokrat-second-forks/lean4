@@ -1,0 +1,182 @@
+expected failure (1 error(s)):
+Application type mismatch: The argument
+  r
+has type
+  β
+but is expected to have type
+  βᵒᵈ
+in the application
+  MonotoneOn.convex_ge hf hs r
+expected failure (1 error(s)):
+Application type mismatch: The argument
+  r
+has type
+  β
+but is expected to have type
+  βᵒᵈ
+in the application
+  MonotoneOn.convex_ge hf hs r
+expected failure (1 error(s)):
+Application type mismatch: The argument
+  f
+has type
+  α → β
+but is expected to have type
+  ?m → βᵒᵈ
+in the application
+  monotone_iff_forall_le f
+expected failure (1 error(s)):
+Type mismatch
+  exists_seq_monotone_tendsto (toDual.toFun x)
+has type
+  ∃ (u : Nat → αᵒᵈ),
+    Monotone u ∧ (∀ (n : Nat), u n ≤ toDual.toFun x) ∧ Tendsto u atTop (principal (Set.Iic (toDual.toFun x)))
+but is expected to have type
+  ∃ (u : Nat → α), Antitone u ∧ (∀ (n : Nat), x ≤ u n) ∧ Tendsto u atTop (principal (Set.Ici x))
+expected failure (1 error(s)):
+Application type mismatch: The argument
+  h
+has type
+  ∃ (y : β), Tendsto f (nhdsLT a) (nhds y)
+but is expected to have type
+  ∃ (y : βᵒᵈ), Tendsto (toDual.toFun ∘ f) (nhdsLT ?m) (nhds y)
+in the application
+  Monotone.tendsto_leftLim (dual_right hf) h
+expected failure (1 error(s)):
+Application type mismatch: The argument
+  P
+has type
+  α
+but is expected to have type
+  αᵒᵈᵒᵈ
+in the application
+  GaloisConnection.le_u_l (GaloisConnection.dual gc) P
+expected failure (1 error(s)):
+Type mismatch
+  GaloisConnection.monotone_l (GaloisConnection.dual gc)
+has type
+  Monotone (toDual.toFun ∘ (l ∘ ofDual.toFun) ∘ ofDual.toFun)
+but is expected to have type
+  Antitone l
+expected failure (2 error(s)):
+Application type mismatch: The argument
+  b
+has type
+  α
+but is expected to have type
+  αᵒᵈ
+in the application
+  HasBigger.exists_ge b
+Application type mismatch: The argument
+  b
+has type
+  αᵒᵈ
+but is expected to have type
+  α
+in the application
+  HasSmaller.exists_le b
+expected failure (2 error(s)):
+Convertible: cannot convert: the proof of
+  HasBigger αᵒᵈ
+is not a proof of
+  HasSmaller α
+The two propositions are not definitionally equal, also with every `structure +defeq` unsealed.
+
+The failure occurred while the solver converted a value of type
+  HasBigger αᵒᵈ
+to type
+  HasSmaller α
+Convertible: cannot convert: the proof of
+  HasSmaller α
+is not a proof of
+  HasBigger αᵒᵈ
+The two propositions are not definitionally equal, also with every `structure +defeq` unsealed.
+
+The failure occurred while the solver converted a value of type
+  HasSmaller α
+to type
+  HasBigger αᵒᵈ
+expected failure (1 error(s)):
+Type mismatch
+  this
+has type
+  HasBigger ((i : ι) → (π i)ᵒᵈ)
+but is expected to have type
+  HasBigger ((i : ι) → π i)ᵒᵈ
+expected failure (1 error(s)):
+Type mismatch
+  id
+has type
+  ?m → ?m
+but is expected to have type
+  QuasiconvexOn s f → QuasiconcaveOn s (toDual.toFun ∘ f)
+expected failure (1 error(s)):
+Type mismatch
+  infIter (toDual.toFun ∘ φ ∘ ofDual.toFun) n (toDual.toFun a)
+has type
+  αᵒᵈ
+but is expected to have type
+  α
+expected failure (1 error(s)):
+Type mismatch
+  BoundedOn.ofDual h
+has type
+  BoundedOn ((f ∘ ofDual.toFun) ∘ ofDual.toFun) (ofDual.toFun ⁻¹' (ofDual.toFun ⁻¹' s))
+but is expected to have type
+  BoundedOn f s
+expected failure (1 error(s)):
+Application type mismatch: The argument
+  isBounded_le_nhds
+has type
+  ∀ (a : α), Filter.IsBounded (fun x1 x2 => x1 ≤ x2) (nhds a)
+but is expected to have type
+  ∀ (a : αᵒᵈ), Filter.IsBounded (fun x1 x2 => x1 ≥ x2) (nhds a)
+in the application
+  { isBounded_ge_nhds := isBounded_le_nhds }
+expected failure (1 error(s)):
+Convertible: cannot convert: the proof of
+  BoundedLENhdsClass α
+is not a proof of
+  BoundedGENhdsClass αᵒᵈ
+The two propositions are not definitionally equal, also with every `structure +defeq` unsealed.
+
+The failure occurred while the solver converted a value of type
+  BoundedLENhdsClass α
+to type
+  BoundedGENhdsClass αᵒᵈ
+expected failure (1 error(s)):
+Type mismatch
+  Equiv.refl ?m
+has type
+  ?m ≃ ?m
+but is expected to have type
+  (α ⊕ β)ᵒᵈ ≃ αᵒᵈ ⊕ βᵒᵈ
+expected failure (1 error(s)):
+Convertible: cannot convert: the instance argument
+  instLE (α ⊕ β)
+of the target type
+  (α ⊕ β)ᵒᵈ ≃o αᵒᵈ ⊕ βᵒᵈ
+is not the converted instance argument
+  Sum.instLE
+of the source type. `OrderIso` can depend on this instance in a way that its fields do not state.
+
+The failure occurred while the solver converted a value of type
+  α ⊕ β ≃o α ⊕ β
+to type
+  (α ⊕ β)ᵒᵈ ≃o αᵒᵈ ⊕ βᵒᵈ
+expected failure (1 error(s)):
+Convertible: cannot convert in field `left_inv`: the proof of
+  ∀ (x : α ⊕ β), (Equiv.refl (α ⊕ β)).invFun ((Equiv.refl (α ⊕ β)).toFun x) = x
+is not a proof of
+  ∀ (x : (α ⊕ β)ᵒᵈ),
+    {
+        ofDual' :=
+          (Equiv.refl (α ⊕ β)).invFun
+            (Sum.map ofDual' ofDual' (Sum.map toDual' toDual' ((Equiv.refl (α ⊕ β)).toFun x.ofDual'))) } =
+      x
+The two propositions are not definitionally equal, also with every `structure +defeq` unsealed.
+
+The failure occurred while the solver converted a value of type
+  α ⊕ β ≃ α ⊕ β
+to type
+  (α ⊕ β)ᵒᵈ ≃ αᵒᵈ ⊕ βᵒᵈ

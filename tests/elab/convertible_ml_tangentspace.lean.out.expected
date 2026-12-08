@@ -1,0 +1,20 @@
+expected failure (1 error(s)):
+Convertible: cannot convert: the instance argument
+  NormedAddCommGroup.toSeminormedAddCommGroup
+of the target type
+  NormedSpace 𝕜 (TangentSpace% x)
+is not the converted instance argument
+  NormedAddCommGroup.toSeminormedAddCommGroup
+of the source type. `NormedSpace` can depend on this instance in a way that its fields do not state.
+
+The failure occurred while the solver converted a value of type
+  NormedSpace 𝕜 E
+to type
+  NormedSpace 𝕜 (TangentSpace% x)
+expected failure (1 error(s)):
+Convertible: failed to synthesize the source instance
+  Module 𝕜 p3
+failed to synthesize
+  Module 𝕜 p3
+
+Hint: Additional diagnostic information may be available using the `set_option diagnostics true` command.

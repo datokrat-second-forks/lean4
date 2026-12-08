@@ -1,0 +1,16 @@
+expected failure (1 error(s)):
+Convertible: cannot convert in field `cobounded.sets.Mem.Mem`: no rule converts a value of type
+  m → n → A
+to type
+  Matrix m n A
+
+Hint: The two types are definitionally equal at default transparency, but not at instances transparency. The solver does not unfold such a type synonym for data.
+
+The failure occurred while the solver converted a value of type
+  Bornology (m → n → A)
+to type
+  Bornology (CStarMatrix m n A)
+
+Hint: Give the field `cobounded` yourself:
+  via_inst (Bornology (m → n → A)) { cobounded := _ }
+Then the solver converts the later proof fields against your value. Give them too if the solver cannot prove them.

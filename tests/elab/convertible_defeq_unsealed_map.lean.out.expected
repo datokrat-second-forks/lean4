@@ -1,0 +1,5 @@
+[Compiler.IR] [result]
+    def allB : tobj :=
+      let x_1 : tobj := instEnumBool._closed_1;
+      inc x_1;
+      ret x_1

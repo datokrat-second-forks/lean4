@@ -1,0 +1,33 @@
+expected failure (1 error(s)):
+Type mismatch
+  IsGLB.isGLB_sInf
+has type
+  IsGLB ?m ?m → IsGLB ?m (sInf ?m)
+but is expected to have type
+  IsLUB x✝¹ x✝ → IsLUB x✝¹ (sSup x✝¹)
+expected failure (1 error(s)):
+Convertible: cannot convert in field `dense`: the proof of
+  ∀ (a₁ a₂ : α), a₁ < a₂ → ∃ a, a₁ < a ∧ a < a₂
+is not a proof of
+  ∀ (a₁ a₂ : αᵒᵈ), a₁ < a₂ → ∃ a, a₁ < a ∧ a < a₂
+The two propositions are not definitionally equal, also with every `structure +defeq` unsealed.
+
+The failure occurred while the solver converted a value of type
+  DenselyOrdered α
+to type
+  DenselyOrdered αᵒᵈ
+
+Hint: Give the field `dense` yourself:
+  via_inst (DenselyOrdered α) { dense := _ }
+expected failure (1 error(s)):
+Type mismatch
+  Iff.rfl
+has type
+  ?m ↔ ?m
+but is expected to have type
+  toDual.toFun a = 1 ↔ a = 1
+expected failure (1 error(s)):
+'change' tactic failed, pattern
+  List.map id l = l
+is not definitionally equal to target
+  mapToDual l = mapToDualImpl l

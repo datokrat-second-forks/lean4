@@ -1,0 +1,30 @@
+expected failure (1 error(s)):
+Tactic `rfl` failed: The left-hand side
+  Additive.linearOrder.toLE
+is not definitionally equal to the right-hand side
+  _example._aux_1
+
+α : Type u
+β : Type v
+X : Type u
+inst✝ : LinearOrder α
+⊢ Additive.linearOrder.toLE = _example._aux_1
+expected failure (1 error(s)):
+Convertible: cannot convert in field `finsetIcc.nodup`: the proof of
+  (LocallyFiniteOrder.finsetIcc a✝¹.toMul' a✝.toMul').val.Nodup
+is not a proof of
+  (List.map Additive.ofMul' (LocallyFiniteOrder.finsetIcc a✝¹.toMul' a✝.toMul').val).Nodup
+The two propositions are not definitionally equal, also with every `structure +defeq` unsealed.
+
+The failure occurred while the solver converted a value of type
+  LocallyFiniteOrder G
+to type
+  LocallyFiniteOrder (Additive G)
+
+Hint: Give the field `finsetIcc` yourself:
+  via_inst (LocallyFiniteOrder G) { finsetIcc := _ }
+Then the solver converts the later proof fields against your value. Give them too if the solver cannot prove them.
+expected failure (1 error(s)):
+convert%: the expected type
+  ∀ (a b c : Additive α), a + b + c = a + (b + c)
+contains metavariables

@@ -1,0 +1,33 @@
+expected failure (1 error(s)):
+Convertible: cannot convert: the proof of
+  Monotone f.toFun
+is not a proof of
+  Monotone fun x =>
+    DFunLike.coe Multiplicative.ofAdd
+      (DFunLike.coe OrderDual.toDual
+        (DFunLike.coe f (DFunLike.coe OrderDual.ofDual (DFunLike.coe Multiplicative.toAdd x))))
+The two propositions are not definitionally equal, also with every `structure +defeq` unsealed.
+
+The failure occurred while the solver converted a value of type
+  Monotone f.toFun
+to type
+  Monotone fun x =>
+    DFunLike.coe Multiplicative.ofAdd
+      (DFunLike.coe OrderDual.toDual
+        (DFunLike.coe f (DFunLike.coe OrderDual.ofDual (DFunLike.coe Multiplicative.toAdd x))))
+expected failure (1 error(s)):
+Convertible: cannot convert in field `coe`: no rule converts a value of type
+  AddValuationDef R Γ₀
+to type
+  Valuation R (Multiplicative Γ₀ᵒᵈ)
+
+Hint: The two types are definitionally equal at default transparency, but not at instances transparency. The solver does not unfold such a type synonym for data.
+
+The failure occurred while the solver converted a value of type
+  FunLike (Valuation R (Multiplicative Γ₀ᵒᵈ)) R (Multiplicative Γ₀ᵒᵈ)
+to type
+  FunLike (AddValuationDef R Γ₀) R Γ₀
+
+Hint: Give the field `coe` yourself:
+  via_inst (FunLike (Valuation R (Multiplicative Γ₀ᵒᵈ)) R (Multiplicative Γ₀ᵒᵈ)) { coe := _ }
+Then the solver converts the later proof fields against your value. Give them too if the solver cannot prove them.

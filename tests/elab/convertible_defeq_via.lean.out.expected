@@ -1,0 +1,2 @@
+def toScale : List (Score × Option Score) → List (Scale × Option Scale) :=
+fun xs => List.map (fun y => ({ factor := y.fst.points }, Option.map (fun y => { factor := y.points }) y.snd)) xs

@@ -1,0 +1,32 @@
+convertible_ml_hamming.lean:311:9-311:23: warning: declaration uses `sorry`
+expected failure (1 error(s)):
+Convertible: cannot convert in field `elems.val`: no rule converts a value of type
+  Multiset ((i : ι) → β i)
+to type
+  Multiset (Hamming₀ β)
+
+Hint: The solver does not convert `Multiset` field by field. The possible causes: it is not a structure, it has a special run-time representation, its constructor is private, or it has the attribute `@[convertible_nominal]`. An instance of `Convertible` can say how a conversion of the arguments lifts to `Multiset`.
+
+The failure occurred while the solver converted a value of type
+  Fintype ((i : ι) → β i)
+to type
+  Fintype (Hamming₀ β)
+
+Hint: Give the field `elems` yourself:
+  via_inst (Fintype ((i : ι) → β i)) { elems := _ }
+Then the solver converts the later proof fields against your value. Give them too if the solver cannot prove them.
+expected failure (1 error(s)):
+Convertible: cannot convert in field `elems.nodup`: the proof of
+  Fintype.elems.val.Nodup
+is not a proof of
+  (Multiset.map Hamming₀.toHamming' Fintype.elems.val).Nodup
+The two propositions are not definitionally equal, also with every `structure +defeq` unsealed.
+
+The failure occurred while the solver converted a value of type
+  Fintype ((i : ι) → β i)
+to type
+  Fintype (Hamming₀ β)
+
+Hint: Give the field `elems` yourself:
+  via_inst (Fintype ((i : ι) → β i)) { elems := _ }
+Then the solver converts the later proof fields against your value. Give them too if the solver cannot prove them.

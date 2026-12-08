@@ -1,0 +1,151 @@
+@[instance_reducible] def Case1.instWPMyStateMArgPure : {σ : Type} → WP (MyStateM σ) (PostShape.arg σ PostShape.pure) :=
+fun {σ} => { wp := fun {α} x => wp x.run }
+@[instance_reducible] def Case1.instWPMonadMyStateMArgPure : {σ : Type} →
+  WPMonad (MyStateM σ) (PostShape.arg σ PostShape.pure) :=
+fun {σ} => { toLawfulMonad := ⋯, toWP := instWPMyStateMArgPure, wp_pure := ⋯, wp_bind := ⋯ }
+@[instance_reducible] def Case1.wpExB : {ε : Type} → WP (ExB ε) (PostShape.except ε PostShape.pure) :=
+fun {ε} => { wp := fun {α} x => wp (ExceptT.mk (pure x.run)) }
+@[instance_reducible] def Case2.optPO.{u} : {α : Type u} → PartialOrder (Option α) :=
+fun {α} => { rel := fun a a_1 => { val := a } ⊑ { val := a_1 }, rel_refl := ⋯, rel_trans := ⋯, rel_antisymm := ⋯ }
+@[instance_reducible] def Case2.optCCPO.{u} : {α : Type u} → CCPO (Option α) :=
+fun {α} =>
+  { rel := fun a a_1 => { val := a } ⊑ { val := a_1 }, rel_refl := ⋯, rel_trans := ⋯, rel_antisymm := ⋯, has_csup := ⋯ }
+@[instance_reducible] def Case2.instPartialOrderOpt.{u} : {α : Type u} → PartialOrder (Opt α) :=
+fun {α} =>
+  { rel := fun a a_1 => { val := a.toOption } ⊑ { val := a_1.toOption }, rel_refl := ⋯, rel_trans := ⋯,
+    rel_antisymm := ⋯ }
+@[instance_reducible] def Case2.instCCPOOpt.{u} : {α : Type u} → CCPO (Opt α) :=
+fun {α} => { toPartialOrder := instPartialOrderOpt, has_csup := ⋯ }
+theorem Case2.instMonoBindMyOption.{u_1} : MonoBind MyOption :=
+id instMonoBindOption
+@[instance_reducible] def Case2.instMonadTailMyOption.{u_1} : MonadTail MyOption :=
+{ instCCPO := fun β [Nonempty β] => instCCPOMyOption, bind_mono_right := @instMonadTailMyOption._proof_1 }
+@[instance_reducible] def Case2.MyExceptT.instMonad.{u, v} : {m : Type u → Type v} →
+  {ε : Type u} → [Monad m] → Monad (MyExceptT ε m) :=
+fun {m} {ε} [Monad m] =>
+  { map := fun {α β} a a_1 => { run := (a <$> ExceptT.mk a_1.run).run },
+    mapConst := fun {α β} a a_1 => { run := (Functor.mapConst a (ExceptT.mk a_1.run)).run },
+    pure := fun {α} a => { run := (pure a).run },
+    seq := fun {α β} a a_1 => { run := (ExceptT.mk a.run <*> ExceptT.mk (a_1 ()).run).run },
+    seqLeft := fun {α β} a a_1 => { run := (ExceptT.mk a.run <* ExceptT.mk (a_1 ()).run).run },
+    seqRight := fun {α β} a a_1 => { run := (ExceptT.mk a.run *> ExceptT.mk (a_1 ()).run).run },
+    bind := fun {α β} a a_1 =>
+      {
+        run :=
+          (do
+              let a ← ExceptT.mk a.run
+              ExceptT.mk (a_1 a).run).run } }
+@[instance_reducible] def Case3.Map'.instIterator.{w, w', w''} : {α β γ : Type w} →
+  {m : Type w → Type w'} →
+    {n : Type w → Type w''} →
+      [inst : Monad n] →
+        [Iterator α m β] →
+          {lift : ⦃α : Type w⦄ → m α → n α} → {f : β → PostconditionT n γ} → Iterator (Map' α m n lift f) n γ :=
+fun {α β γ} {m} {n} [Monad n] [Iterator α m β] {lift} {f} =>
+  {
+    IsPlausibleStep := fun a a_1 =>
+      Iterator.IsPlausibleStep { internalState := a.internalState.toFilterMap }
+        (IterStep.mapIterator (fun y => { internalState := y.internalState.toFilterMap }) a_1),
+    step := fun it =>
+      (fun s =>
+          Shrink.deflate
+            ⟨IterStep.mapIterator (fun it' => { internalState := { toFilterMap := it'.internalState } }) s.inflate.val,
+              ⋯⟩) <$>
+        Iterator.step { internalState := it.internalState.toFilterMap } }
+theorem Case4.instTransOrd.{u_1} : ∀ {α : Type u_1} [inst : Ord α] [TransOrd α], TransOrd (MyList α) :=
+fun {α} [Ord α] [TransOrd α] => id List.instTransCmpCompareLex
+theorem Case4.instLawfulEqOrd.{u_1} : ∀ {α : Type u_1} [inst : Ord α] [LawfulEqOrd α], LawfulEqOrd (MyList α) :=
+fun {α} [Ord α] [LawfulEqOrd α] => id List.instLawfulEqCmpCompareLex
+theorem Case4.instTransOrdMyPair.{u_1, u_2} : ∀ {α : Type u_1} {β : Type u_2} [inst : Ord α] [inst_1 : Ord β]
+  [TransOrd α] [TransOrd β], TransOrd (MyPair α β) :=
+fun {α} {β} [Ord α] [Ord β] [TransOrd α] [TransOrd β] => id instTransCmpCompareLex
+@[instance_reducible] def Case5a.instMonadAsync : MonadAsync AsyncTask Async' :=
+{ async := fun {α} x prio => { run := async x.run prio } }
+@[instance_reducible] def Case5a.instMonadAsyncTwo : MonadAsync AsyncTask' Async' :=
+{ async := fun {α} x prio => { run := AsyncTask'.mk <$> async x.run prio } }
+@[instance_reducible] def Case5b.instStateInternal : MonadStateOf InternalState DocM :=
+{ get := { run := MonadStateOf.get }, set := fun a => { run := set a },
+  modifyGet := fun {α} a => { run := MonadStateOf.modifyGet a } }
+@[instance_reducible] def Case5c.instMonadBaseIOTask.{u_1} : Monad BaseIOTask :=
+{ map := fun {α β} a a_1 => { run := a <$> a_1.run },
+  mapConst := fun {α β} a a_1 => { run := Functor.mapConst a a_1.run }, pure := fun {α} a => { run := pure a },
+  seq := fun {α β} a a_1 => { run := a.run <*> (a_1 ()).run },
+  seqLeft := fun {α β} a a_1 => { run := a.run <* (a_1 ()).run },
+  seqRight := fun {α β} a a_1 => { run := a.run *> (a_1 ()).run },
+  bind := fun {α β} a a_1 =>
+    {
+      run := do
+        let a ← a.run
+        (a_1 a).run } }
+@[instance_reducible] def Case6a.instMembershipPred.{u} : {α : Type u} → Membership α (Pred α) :=
+fun {α} => { mem := fun a => Membership.mem a.run }
+@[instance_reducible] def Case6a.instInterPred.{u} : {α : Type u} → Inter (Pred α) :=
+fun {α} => { inter := fun a a_1 => { run := a.run ∩ a_1.run } }
+theorem Case6a.instLawfulSetPred.{u} : ∀ {α : Type u}, LawfulSet (Pred α) α :=
+fun {α} => id instLawfulSetForallProp
+@[instance_reducible] def Case6b.instAddPos : Add Pos :=
+{ add := fun a a_1 => { val := a.val + a_1.val } }
+@[instance_reducible] def Case6b.instDecidableEqPos : DecidableEq Pos :=
+fun a b => decidable_of_iff (a.val = b.val) ⋯
+@[instance_reducible] def Case6b.instDecidableLEPos : DecidableLE Pos :=
+fun a b => instDecidableLESubtypeNat_elab a.val b.val
+@[instance_reducible] def Case6c.instDecidableEqW.{u} : {α : Sort u} → [DecidableEq α] → DecidableEq (W α) :=
+fun {α} [DecidableEq α] a b => decidable_of_iff (a.val = b.val) ⋯
+theorem Case6c.instSubsingletonW.{u} : ∀ {α : Sort u} [Subsingleton α], Subsingleton (W α) :=
+fun {α} [inst : Subsingleton α] => id inst
+@[instance_reducible] def Case6c.instCoeFunW.{u, v} : {α : Sort u} →
+  {β : Sort v} → [CoeFun α fun x => β] → CoeFun (W α) fun x => β :=
+fun {α} {β} [CoeFun α fun x => β] => { coe := fun f => CoeFun.coe f.val }
+@[instance_reducible] def Case6d.instGetElem.{u} : {α : Type u} →
+  {n : Nat} → GetElem (Vec' α n) Nat α fun x i => i < n :=
+fun {α} {n} => { getElem := fun xs => getElem xs.toVector }
+@[instance_reducible] def Case6d.instHAppend.{u} : {α : Type u} →
+  {n m : Nat} → HAppend (Vec' α n) (Vec' α m) (Vec' α (n + m)) :=
+fun {α} {n m} => { hAppend := fun a a_1 => { toVector := a.toVector ++ a_1.toVector } }
+@[instance_reducible] def Case6d.instForIn'.{u, v, w} : {α : Type u} →
+  {n : Nat} → {mon : Type v → Type w} → [Monad mon] → ForIn' mon (Vec' α n) α inferInstance :=
+fun {α} {n} {mon} [Monad mon] => { forIn' := fun {β} x => forIn' x.toVector }
+@[instance_reducible] def Case6d.instFunctor.{u_1} : {n : Nat} → Functor (Vec'' n) :=
+fun {n} =>
+  { map := fun {α β} a a_1 => { toVector := a <$> a_1.toVector },
+    mapConst := fun {α β} a a_1 => { toVector := Functor.mapConst a a_1.toVector } }
+@[instance_reducible] def Case6e.instGetElem?.{u, v} : {α : Type u} →
+  [inst : BEq α] → [inst_1 : Hashable α] → {β : Type v} → GetElem? (HMapOf α β) α β fun m a => a ∈ m :=
+fun {α} [BEq α] [Hashable α] {β} =>
+  { getElem := fun xs => getElem xs.m, getElem? := fun a => getElem? a.m,
+    getElem! := fun [Inhabited β] xs => getElem! xs.m }
+@[instance_reducible] def Case7a.instReprHead : {dir : Dir} → Repr (Head dir) :=
+fun {dir} =>
+  match dir with
+  | Dir.receiving => { reprPrec := fun a => reprPrec a.val }
+  | Dir.sending => { reprPrec := fun a => reprPrec a.val }
+@[instance_reducible] def Case7b.instInhabitedFinPow : {n : Nat} → Inhabited (Fin (2 ^ n)) :=
+fun {n} => { default := ⟨↑default, ⋯⟩ }
+theorem Case7b.instFamilyDefSum : FamilyDef Fam (2 + 3) String :=
+id instFamilyDefNatFamOfNatString
+@[instance_reducible] def Case7c.instStreamQueue.{u_1} : {α : Type u_1} → Std.Stream (Queue α) α :=
+fun {α} => { next? := fun a => Option.map (fun y => (y.fst, { items := y.snd })) (Std.Stream.next? a.items) }
+@[instance_reducible] def Case7c.instMonoid'M : Monoid' M :=
+{ mul := fun a a_1 => { val := a.val * a_1.val }, one := { val := Monoid'.one },
+  mconcat := fun a => { val := Monoid'.mconcat (List.map M.val a) }, mconcat_nil := instMonoid'M._proof_1,
+  mconcat_cons := instMonoid'M._proof_2, mconcat_append := instMonoid'M._proof_3,
+  mconcat_flatten := instMonoid'M._proof_4 }
+@[instance_reducible] def Case8.instHasFamN : HasFam N :=
+{ Fam := fun a => HasFam.Fam a.val, make := fun a => HasFam.make a.val, get := fun a => HasFam.get a.val }
+@[instance_reducible] def Case8.instZeroElimN.{u} : ZeroElim N :=
+{ elim := fun {motive} a a_1 => ZeroElim.elim a.val ⋯, elim_prop := @instZeroElimN._proof_2 }
+@[instance_reducible] def Case8.instCountable'N : Countable' N :=
+{
+  equiv :=
+    { toFun := fun a => Countable'.equiv.toFun a.val, invFun := fun a => { val := Countable'.equiv.invFun a },
+      left_inv := instCountable'N._proof_1, right_inv := instCountable'N._proof_2 },
+  equiv' :=
+    { toFun := fun a => Countable'.equiv'.toFun fun a_1 => a { val := a_1 },
+      invFun := fun a a_1 => Countable'.equiv'.invFun a a_1.val, left_inv := instCountable'N._proof_3,
+      right_inv := instCountable'N._proof_4 } }
+@[instance_reducible] def Case8.instHasVecN : HasVec N :=
+{ vec := fun n => Vector.map N.mk (HasVec.vec n), sig := ⟨HasVec.sig.fst, Vector.map N.mk HasVec.sig.snd⟩,
+  sub := ⟨List.map N.mk HasVec.sub.val, instHasVecN._proof_1⟩, ex := instHasVecN._proof_2 }
+@[instance_reducible] def Case8.instStoreN : Store N :=
+{ load := N.mk <$> Store.load, save := fun a => Store.save a.val,
+  thunk := { fn := fun x => { val := Store.thunk.get } }, task := Task.map N.mk Store.task }

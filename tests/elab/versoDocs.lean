@@ -499,6 +499,8 @@ warning: Code element could be more specific.
 Hint: Insert a role to document it:
   • {̲a̲t̲t̲r̲}̲`instance`
   • {̲k̲w̲ ̲(̲o̲f̲ ̲:̲=̲ ̲L̲e̲a̲n̲.̲P̲a̲r̲s̲e̲r̲.̲A̲t̲t̲r̲.̲i̲n̲s̲t̲a̲n̲c̲e̲)̲}̲`instance` (in `attr`)
+  • {̲k̲w̲ ̲(̲o̲f̲ ̲:̲=̲ ̲L̲e̲a̲n̲.̲P̲a̲r̲s̲e̲r̲.̲C̲o̲m̲m̲a̲n̲d̲.̲d̲e̲r̲i̲v̲i̲n̲g̲N̲e̲w̲t̲y̲p̲e̲)̲}̲`instance` (in `command`)
+  • {̲k̲w̲ ̲(̲o̲f̲ ̲:̲=̲ ̲L̲e̲a̲n̲.̲P̲a̲r̲s̲e̲r̲.̲C̲o̲m̲m̲a̲n̲d̲.̲d̲e̲r̲i̲v̲i̲n̲g̲V̲i̲a̲)̲}̲`instance` (in `command`)
   • {̲s̲y̲n̲t̲a̲x̲ ̲a̲t̲t̲r̲}̲`instance`
   • Use the `lit` role:
     {̲l̲i̲t̲}̲`instance`

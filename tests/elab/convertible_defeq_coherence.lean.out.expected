@@ -1,0 +1,2 @@
+def pairFn : Nat → MyNat × LE MyNat :=
+fun a => ({ val := a }, instLEMyNat)

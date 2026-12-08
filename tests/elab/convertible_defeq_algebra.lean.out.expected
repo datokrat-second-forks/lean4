@@ -1,0 +1,313 @@
+expected failure (1 error(s)):
+Convertible: cannot convert in field `add_le_add_left`: the proof of
+  ∀ (a b : α), a ≤ b → ∀ (c : α), a + c ≤ b + c
+is not a proof of
+  ∀ (a b : OD α), a ≤ b → ∀ (c : OD α), a + c ≤ b + c
+The two propositions are not definitionally equal, also with every `structure +defeq` unsealed.
+
+The failure occurred while the solver converted a value of type
+  IsOrderedAddMonoid α
+to type
+  IsOrderedAddMonoid (OD α)
+
+Hint: Give the field `add_le_add_left` yourself:
+  newtype_inst { add_le_add_left := _ }
+@[instance_reducible] def Mini.instAddMoney : Add Money :=
+{ add := fun a a_1 => { cents := a.cents + a_1.cents } }
+@[instance_reducible] def Mini.instMonoidMoney : Monoid Money :=
+{ toSemigroup := instSemigroupMoney, toOne := instOneMoney, one_mul := instMonoidMoney._proof_1,
+  mul_one := instMonoidMoney._proof_2, npow := fun a a_1 => { cents := Monoid.npow a a_1.cents },
+  npow_zero := instMonoidMoney._proof_3, npow_succ := instMonoidMoney._proof_4 }
+@[instance_reducible] def Mini.instCommRingMoney : CommRing Money :=
+{ toRing := instRingMoney, mul_comm := instCommRingMoney._proof_1 }
+@[instance_reducible] def Mini.instLinearOrderMoney : LinearOrder Money :=
+{ toPartialOrder := instPartialOrderMoney, toMin := instMinMoney, toMax := instMaxMoney, toOrd := instOrdMoney,
+  le_total := instLinearOrderMoney._proof_1, toDecidableLE := fun a b => LinearOrder.toDecidableLE a.cents b.cents,
+  toDecidableEq := fun a b => decidable_of_iff (a.cents = b.cents) ⋯,
+  toDecidableLT := fun a b => LinearOrder.toDecidableLT a.cents b.cents, min_def := instLinearOrderMoney._proof_3,
+  max_def := instLinearOrderMoney._proof_4, compare_eq_compareOfLessAndEq := instLinearOrderMoney._proof_5 }
+theorem Mini.instIsOrderedRingMoney : IsOrderedRing Money :=
+id instIsOrderedRingInt
+@[instance_reducible] def Mini.instCommRingPrice : CommRing Price :=
+{ add := fun a a_1 => { cents := a.cents + a_1.cents }, add_assoc := instCommRingPrice._proof_1,
+  zero := { cents := Zero.zero }, zero_add := instCommRingPrice._proof_2, add_zero := instCommRingPrice._proof_3,
+  nsmul := fun a a_1 => { cents := AddMonoid.nsmul a a_1.cents }, nsmul_zero := instCommRingPrice._proof_4,
+  nsmul_succ := instCommRingPrice._proof_5, add_comm := instCommRingPrice._proof_6,
+  mul := fun a a_1 => { cents := a.cents * a_1.cents }, left_distrib := instCommRingPrice._proof_7,
+  right_distrib := instCommRingPrice._proof_8, zero_mul := instCommRingPrice._proof_9,
+  mul_zero := instCommRingPrice._proof_10, mul_assoc := instCommRingPrice._proof_11, one := { cents := One.one },
+  one_mul := instCommRingPrice._proof_12, mul_one := instCommRingPrice._proof_13, natCast := fun a => { cents := ↑a },
+  natCast_zero := instCommRingPrice._proof_14, natCast_succ := instCommRingPrice._proof_15,
+  npow := fun a a_1 => { cents := Semiring.npow a a_1.cents }, npow_zero := instCommRingPrice._proof_16,
+  npow_succ := instCommRingPrice._proof_17, neg := fun a => { cents := -a.cents },
+  sub := fun a a_1 => { cents := a.cents - a_1.cents }, sub_eq_add_neg := instCommRingPrice._proof_18,
+  zsmul := fun a a_1 => { cents := Ring.zsmul a a_1.cents }, zsmul_zero' := instCommRingPrice._proof_19,
+  zsmul_succ' := instCommRingPrice._proof_20, zsmul_neg' := instCommRingPrice._proof_21,
+  neg_add_cancel := instCommRingPrice._proof_22, intCast := fun a => { cents := IntCast.intCast a },
+  intCast_ofNat := instCommRingPrice._proof_23, intCast_negSucc := instCommRingPrice._proof_24,
+  mul_comm := instCommRingPrice._proof_25 }
+@[instance_reducible] def Mini.instCommRingEuro : CommRing Euro :=
+{ add := fun a a_1 => { toMoney := { cents := a.toMoney.cents + a_1.toMoney.cents } },
+  add_assoc := instCommRingEuro._proof_1, zero := { toMoney := { cents := Zero.zero } },
+  zero_add := instCommRingEuro._proof_2, add_zero := instCommRingEuro._proof_3,
+  nsmul := fun a a_1 => { toMoney := { cents := AddMonoid.nsmul a a_1.toMoney.cents } },
+  nsmul_zero := instCommRingEuro._proof_4, nsmul_succ := instCommRingEuro._proof_5,
+  add_comm := instCommRingEuro._proof_6,
+  mul := fun a a_1 => { toMoney := { cents := a.toMoney.cents * a_1.toMoney.cents } },
+  left_distrib := instCommRingEuro._proof_7, right_distrib := instCommRingEuro._proof_8,
+  zero_mul := instCommRingEuro._proof_9, mul_zero := instCommRingEuro._proof_10,
+  mul_assoc := instCommRingEuro._proof_11, one := { toMoney := { cents := One.one } },
+  one_mul := instCommRingEuro._proof_12, mul_one := instCommRingEuro._proof_13,
+  natCast := fun a => { toMoney := { cents := ↑a } }, natCast_zero := instCommRingEuro._proof_14,
+  natCast_succ := instCommRingEuro._proof_15,
+  npow := fun a a_1 => { toMoney := { cents := Semiring.npow a a_1.toMoney.cents } },
+  npow_zero := instCommRingEuro._proof_16, npow_succ := instCommRingEuro._proof_17,
+  neg := fun a => { toMoney := { cents := -a.toMoney.cents } },
+  sub := fun a a_1 => { toMoney := { cents := a.toMoney.cents - a_1.toMoney.cents } },
+  sub_eq_add_neg := instCommRingEuro._proof_18,
+  zsmul := fun a a_1 => { toMoney := { cents := Ring.zsmul a a_1.toMoney.cents } },
+  zsmul_zero' := instCommRingEuro._proof_19, zsmul_succ' := instCommRingEuro._proof_20,
+  zsmul_neg' := instCommRingEuro._proof_21, neg_add_cancel := instCommRingEuro._proof_22,
+  intCast := fun a => { toMoney := { cents := IntCast.intCast a } }, intCast_ofNat := instCommRingEuro._proof_23,
+  intCast_negSucc := instCommRingEuro._proof_24, mul_comm := instCommRingEuro._proof_25 }
+@[instance_reducible] def Mini.instCommRingB : CommRing B :=
+{ add := fun a a_1 => { v := ({ v := a.v } + { v := a_1.v }).v }, add_assoc := instCommRingB._proof_1,
+  zero := { v := Zero.zero.v }, zero_add := instCommRingB._proof_2, add_zero := instCommRingB._proof_3,
+  nsmul := fun a a_1 => { v := (AddMonoid.nsmul a { v := a_1.v }).v }, nsmul_zero := instCommRingB._proof_4,
+  nsmul_succ := instCommRingB._proof_5, add_comm := instCommRingB._proof_6,
+  mul := fun a a_1 => { v := ({ v := a.v } * { v := a_1.v }).v }, left_distrib := instCommRingB._proof_7,
+  right_distrib := instCommRingB._proof_8, zero_mul := instCommRingB._proof_9, mul_zero := instCommRingB._proof_10,
+  mul_assoc := instCommRingB._proof_11, one := { v := One.one.v }, one_mul := instCommRingB._proof_12,
+  mul_one := instCommRingB._proof_13, natCast := fun a => { v := (↑a).v }, natCast_zero := instCommRingB._proof_14,
+  natCast_succ := instCommRingB._proof_15, npow := fun a a_1 => { v := (Semiring.npow a { v := a_1.v }).v },
+  npow_zero := instCommRingB._proof_16, npow_succ := instCommRingB._proof_17,
+  neg := fun a => { v := (-{ v := a.v }).v }, sub := fun a a_1 => { v := ({ v := a.v } - { v := a_1.v }).v },
+  sub_eq_add_neg := instCommRingB._proof_18, zsmul := fun a a_1 => { v := (Ring.zsmul a { v := a_1.v }).v },
+  zsmul_zero' := instCommRingB._proof_19, zsmul_succ' := instCommRingB._proof_20, zsmul_neg' := instCommRingB._proof_21,
+  neg_add_cancel := instCommRingB._proof_22, intCast := fun a => { v := (IntCast.intCast a).v },
+  intCast_ofNat := instCommRingB._proof_23, intCast_negSucc := instCommRingB._proof_24,
+  mul_comm := instCommRingB._proof_25 }
+@[instance_reducible] def Mini.Wrap.instCommRing.{u} : {α : Type u} → [CommRing α] → CommRing (Wrap α) :=
+fun {α} [CommRing α] =>
+  { toSemiring := Wrap.instSemiring, neg := fun a => { val := -a.val }, sub := fun a a_1 => { val := a.val - a_1.val },
+    sub_eq_add_neg := ⋯, zsmul := fun a a_1 => { val := Ring.zsmul a a_1.val }, zsmul_zero' := ⋯, zsmul_succ' := ⋯,
+    zsmul_neg' := ⋯, neg_add_cancel := ⋯, intCast := fun a => { val := IntCast.intCast a }, intCast_ofNat := ⋯,
+    intCast_negSucc := ⋯, mul_comm := ⋯ }
+@[instance_reducible] def Mini.instModuleEuroMoney : Module Euro Money :=
+{ smul := fun a a_1 => { cents := SMul.smul a.toMoney.cents a_1.cents }, one_smul := instModuleEuroMoney._proof_1,
+  mul_smul := instModuleEuroMoney._proof_2, smul_add := instModuleEuroMoney._proof_3,
+  add_smul := instModuleEuroMoney._proof_4, smul_zero := instModuleEuroMoney._proof_5,
+  zero_smul := instModuleEuroMoney._proof_6 }
+@[instance_reducible] def Mini.instCompleteSemilatticeSupFlag : CompleteSemilatticeSup Flag :=
+{ le := fun a a_1 => a.on ≤ a_1.on, lt := fun a a_1 => a.on < a_1.on,
+  le_refl := instCompleteSemilatticeSupFlag._proof_1, le_trans := instCompleteSemilatticeSupFlag._proof_2,
+  lt_iff_le_not_ge := instCompleteSemilatticeSupFlag._proof_3, le_antisymm := instCompleteSemilatticeSupFlag._proof_4,
+  sSup := fun a => { on := sSup fun a_1 => a { on := a_1 } }, le_sSup := instCompleteSemilatticeSupFlag._proof_5,
+  sSup_le := instCompleteSemilatticeSupFlag._proof_6 }
+theorem Mini.Money.mul_le_mul_of_nonneg_left : ∀ (a b c : Money), a ≤ b → 0 ≤ c → c * a ≤ c * b :=
+id @Int.mul_le_mul_of_nonneg_left
+expected failure (1 error(s)):
+Convertible: cannot convert in field `toAdd`: the existing instance
+  instAddC8
+of
+  Add C8
+is not definitionally equal to the converted instance
+  { add := fun a a_1 => { cents := a.cents + a_1.cents } }
+
+The failure occurred while the solver converted a value of type
+  AddSemigroup Int
+to type
+  AddSemigroup C8
+expected failure (1 error(s)):
+Convertible: cannot convert in field `toAdd`: the existing instance
+  instAddBad
+of
+  Add Bad
+is not definitionally equal to the converted instance
+  { add := fun a a_1 => { cents := a.cents + a_1.cents } }
+
+The failure occurred while the solver converted a value of type
+  AddSemigroup Int
+to type
+  AddSemigroup Bad
+expected failure (1 error(s)):
+Convertible: cannot convert in field `toRing.toSemiring.toNonUnitalSemiring.toNonUnitalNonAssocSemiring.toAddCommMonoid.toAddMonoid.toAddSemigroup.toAdd`: the existing instance
+  instAddBad
+of
+  Add Bad
+is not definitionally equal to the converted instance
+  { add := fun a a_1 => { cents := a.cents + a_1.cents } }
+
+The failure occurred while the solver converted a value of type
+  CommRing Int
+to type
+  CommRing Bad
+expected failure (1 error(s)):
+Convertible: cannot convert in field `toNonUnitalSemiring.toNonUnitalNonAssocSemiring.toAddCommMonoid.toAddMonoid`: the existing instance
+  instAddCommMonoidC6.toAddMonoid
+of
+  AddMonoid C6
+is not definitionally equal to the converted instance
+  { toAddSemigroup := instAddCommMonoidC6.toAddSemigroup, toZero := instZeroC6, zero_add := ⋯, add_zero := ⋯,
+    nsmul := fun a a_1 => { cents := AddMonoid.nsmul a a_1.cents }, nsmul_zero := ⋯, nsmul_succ := ⋯ }
+
+The failure occurred while the solver converted a value of type
+  Semiring Int
+to type
+  Semiring C6
+expected failure (1 error(s)):
+Convertible: cannot convert: the existing instance
+  instMonoidC7
+of the parent class
+  Monoid C7
+is not definitionally equal at implicit transparency to the parent of the converted instance. This parent is not a field of the constructor of `MonoidWithZero`, so the solver cannot use the existing instance in its place.
+
+The failure occurred while the solver converted a value of type
+  Semiring Int
+to type
+  Semiring C7
+expected failure (1 error(s)):
+Type mismatch
+  add_assoc a b c
+has type
+  @HAdd.hAdd Bad Bad Bad (@instHAdd Bad instAddSemigroupBad.toAdd) a b + c = a + (b + c)
+but is expected to have type
+  @HAdd.hAdd Bad Bad Bad (@instHAdd Bad instAddBad) a b + c = a + (b + c)
+expected failure (1 error(s)):
+Convertible: failed to synthesize the source instance
+  Semigroup α
+failed to synthesize
+  Semigroup α
+
+Hint: Additional diagnostic information may be available using the `set_option diagnostics true` command.
+expected failure (1 error(s)):
+newtype_inst: no argument of
+  Decidable (a ≤ b)
+is a one-field structure
+expected failure (1 error(s)):
+Convertible: cannot convert in field `toLE`: the existing instance
+  OD.instLE
+of
+  LE (OD Int)
+is not definitionally equal to the converted instance
+  { le := fun a a_1 => a.val ≤ a_1.val }
+
+The failure occurred while the solver converted a value of type
+  Preorder Int
+to type
+  Preorder (OD Int)
+expected failure (1 error(s)):
+Convertible: cannot convert in field `toPartialOrder.toPreorder.toLE`: the existing instance
+  OD.instLE
+of
+  LE (OD Int)
+is not definitionally equal to the converted instance
+  { le := fun a a_1 => a.val ≤ a_1.val }
+
+The failure occurred while the solver converted a value of type
+  LinearOrder Int
+to type
+  LinearOrder (OD Int)
+expected failure (1 error(s)):
+Convertible: cannot convert in field `add_le_add_left`: the proof of
+  ∀ (a b : Int), a ≤ b → ∀ (c : Int), a + c ≤ b + c
+is not a proof of
+  ∀ (a b : OD Int), a ≤ b → ∀ (c : OD Int), a + c ≤ b + c
+The two propositions are not definitionally equal, also with every `structure +defeq` unsealed.
+
+The failure occurred while the solver converted a value of type
+  IsOrderedAddMonoid Int
+to type
+  IsOrderedAddMonoid (OD Int)
+
+Hint: Give the field `add_le_add_left` yourself:
+  newtype_inst { add_le_add_left := _ }
+expected failure (1 error(s)):
+Convertible: cannot convert in field `add_le_add_left`: the proof of
+  ∀ (a b : Int), a ≤ b → ∀ (c : Int), a + c ≤ b + c
+is not a proof of
+  ∀ (a b : OD' Int), a ≤ b → ∀ (c : OD' Int), a + c ≤ b + c
+The two propositions are not definitionally equal, also with every `structure +defeq` unsealed.
+
+The failure occurred while the solver converted a value of type
+  IsOrderedAddMonoid Int
+to type
+  IsOrderedAddMonoid (OD' Int)
+
+Hint: Give the field `add_le_add_left` yourself:
+  newtype_inst { add_le_add_left := _ }
+expected failure (1 error(s)):
+Convertible: cannot convert in field `toIsOrderedAddMonoid.add_le_add_left`: the proof of
+  ∀ (a b : Int), a ≤ b → ∀ (c : Int), a + c ≤ b + c
+is not a proof of
+  ∀ (a b : OD Int), a ≤ b → ∀ (c : OD Int), a + c ≤ b + c
+The two propositions are not definitionally equal, also with every `structure +defeq` unsealed.
+
+The failure occurred while the solver converted a value of type
+  IsOrderedRing Int
+to type
+  IsOrderedRing (OD Int)
+
+Hint: Give the field `add_le_add_left` yourself:
+  newtype_inst { add_le_add_left := _ }
+expected failure (1 error(s)):
+Convertible: cannot convert in field `toIsOrderedAddMonoid.add_le_add_left`: the proof of
+  ∀ (a b : α), a ≤ b → ∀ (c : α), a + c ≤ b + c
+is not a proof of
+  ∀ (a b : OD α), a ≤ b → ∀ (c : OD α), a + c ≤ b + c
+The two propositions are not definitionally equal, also with every `structure +defeq` unsealed.
+
+The failure occurred while the solver converted a value of type
+  IsOrderedRing α
+to type
+  IsOrderedRing (OD α)
+
+Hint: Give the field `add_le_add_left` yourself:
+  newtype_inst { add_le_add_left := _ }
+expected failure (1 error(s)):
+Convertible: cannot convert in field `toMul.mul`: no rule converts a value of type
+  Int
+to type
+  Nat
+
+The failure occurred while the solver converted a value of type
+  Semigroup Nat
+to type
+  Semigroup M2
+
+Hint: Give the field `mul` yourself:
+  via_inst (Semigroup Nat) { mul := _ }
+expected failure (1 error(s)):
+Convertible: failed to synthesize the source instance
+  Semigroup String
+failed to synthesize
+  Semigroup String
+
+Hint: Additional diagnostic information may be available using the `set_option diagnostics true` command.
+expected failure (1 error(s)):
+Convertible: cannot convert: no rule converts a value of type
+  AddSemigroup Int
+to type
+  Semigroup M2
+
+The failure occurred while the solver converted a value of type
+  AddSemigroup Int
+to type
+  Semigroup M2
+expected failure (1 error(s)):
+newtype_inst: no argument of
+  Add Pair
+is a one-field structure
+expected failure (1 error(s)):
+Convertible: cannot convert in field `add`: no rule converts a value of type
+  Pair
+to type
+  Int
+
+The failure occurred while the solver converted a value of type
+  Add Int
+to type
+  Add Pair
+
+Hint: Give the field `add` yourself:
+  via_inst (Add Int) { add := _ }

@@ -1,0 +1,20 @@
+@[instance_reducible] def bundleA : Bundle Foo :=
+{ inh := { default := { val := default } }, ord := { compare := fun a a_1 => compare a.val a_1.val },
+  trans := bundleA._proof_1 }
+@[instance_reducible] def bundleB : Bundle Foo :=
+{ inh := instInhabitedFoo, ord := instOrdFoo, trans := bundleB._proof_1 }
+@[instance_reducible] def decA : DecidableLE Bar :=
+fun a b => a.val.decLe b.val
+convertible_defeq_nested.lean:91:0-91:49: warning: Definition `Qux.le` of class type is semireducible. Most type class instances should be instance-reducible, so consider marking this
+definition with `@[instance_reducible]`. If it is intentionally semireducible, this warning can be disabled with `set_option warn.classDefReducibility false`.
+convertible_defeq_nested.lean:92:11-92:19: warning: Definition `Qux.le` of class type is semireducible. Most type class instances should be instance-reducible, so consider marking this
+definition with `@[instance_reducible]`. If it is intentionally semireducible, this warning can be disabled with `set_option warn.classDefReducibility false`.
+@[instance_reducible] def pointedN : Pointed N :=
+{ le := fun a a_1 => a.toNat ≤ a_1.toNat, bot := { toNat := Pointed.bot }, decBot := fun a => Pointed.decBot a.toNat,
+  default_le := ⟨{ toNat := Pointed.default_le.val }, pointedN._proof_1⟩ }
+@[instance_reducible] def ordP : Ord P :=
+{ compare := fun a a_1 => compare a.val a_1.val }
+@[instance_reducible] def beqPair : BEq (Foo × Foo) :=
+{ beq := fun a a_1 => (a.fst.val, a.snd.val) == (a_1.fst.val, a_1.snd.val) }
+@[instance_reducible] def decC : DecidableLE Qux :=
+fun a b => decidable_of_iff (a.val ≤ b.val) ⋯

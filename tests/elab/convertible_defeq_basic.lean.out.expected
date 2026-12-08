@@ -1,0 +1,49 @@
+@[instance_reducible] def instAddFoo : Add Foo :=
+{ add := fun a a_1 => { val := a.val + a_1.val } }
+@[instance_reducible] def instDecidableEqFoo : DecidableEq Foo :=
+fun a b => decidable_of_iff (a.val = b.val) (instDecidableEqFoo._proof_1 a b)
+@[instance_reducible] def instDecidableLEFoo : DecidableLE Foo :=
+fun a b => a.val.decLe b.val
+@[instance_reducible] def instOrdFoo : Ord Foo :=
+{ compare := fun a a_1 => compare a.val a_1.val }
+theorem instTransOrdFoo : Std.TransOrd Foo :=
+id Int.instTransOrd
+@[instance_reducible] def instCommMagma'Foo : CommMagma' Foo :=
+{ toMul := instMulFoo, mul_comm := instCommMagma'Foo._proof_1, exists_sq := instCommMagma'Foo._proof_2,
+  cancel := instCommMagma'Foo._proof_3 }
+@[instance_reducible] def instAddFoo2 : Add Foo2 :=
+{ add := fun a a_1 => { toFoo := { val := a.toFoo.val + a_1.toFoo.val } } }
+@[instance_reducible] def instMonadMyState : {σ : Type} → Monad (MyState σ) :=
+fun {σ} =>
+  { map := fun {α β} a a_1 => { run := a <$> a_1.run },
+    mapConst := fun {α β} a a_1 => { run := Functor.mapConst a a_1.run }, pure := fun {α} a => { run := pure a },
+    seq := fun {α β} a a_1 => { run := a.run <*> (a_1 ()).run },
+    seqLeft := fun {α β} a a_1 => { run := a.run <* (a_1 ()).run },
+    seqRight := fun {α β} a a_1 => { run := a.run *> (a_1 ()).run },
+    bind := fun {α β} a a_1 =>
+      {
+        run := do
+          let a ← a.run
+          (a_1 a).run } }
+theorem instLawfulMonadMyState : ∀ {σ : Type}, LawfulMonad (MyState σ) :=
+fun {σ} => id StateT.instLawfulMonad
+@[instance_reducible] def instMonadStateOfMyState : {σ : Type} → MonadStateOf σ (MyState σ) :=
+fun {σ} =>
+  { get := { run := MonadStateOf.get }, set := fun a => { run := set a },
+    modifyGet := fun {α} a => { run := MonadStateOf.modifyGet a } }
+@[instance_reducible] def instInhabitedOptionFoo : Inhabited (Option Foo) :=
+{ default := Option.map Foo.mk default }
+@[instance_reducible] def instGetElemArrNatLtSizeToArray : {α : Type} →
+  GetElem (Arr α) Nat α fun xs i => i < xs.toArray.size :=
+fun {α} => { getElem := fun xs => getElem xs.toArray }
+@[instance_reducible] def instFunctorArr : Functor Arr :=
+{ map := fun {α β} a a_1 => { toArray := a <$> a_1.toArray },
+  mapConst := fun {α β} a a_1 => { toArray := Functor.mapConst a a_1.toArray } }
+@[instance_reducible] def instMonadControlMyReaderTOfMonad : {m : Type → Type} →
+  {ρ : Type} → [Monad m] → MonadControl m (MyReaderT ρ m) :=
+fun {m} {ρ} [Monad m] =>
+  { stM := MonadControl.stM m (ReaderT ρ m),
+    liftWith := fun {α} a => { run := MonadControl.liftWith fun a_1 => a fun {β} a => a_1 a.run },
+    restoreM := fun {α} a => { run := MonadControl.restoreM a } }
+@[instance_reducible] def instEnumB : Enum B :=
+{ all := List.map B.mk Enum.all }
