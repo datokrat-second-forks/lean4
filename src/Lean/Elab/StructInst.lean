@@ -176,6 +176,8 @@ private def getStructSources (structStx : Syntax) : TermElabM SourcesView :=
       explicitSource[0].getSepArgs.mapM fun stx => do
         let some src ← isLocalIdent? stx | unreachable!
         addTermInfo' stx src
+        if let some (info, _) ← whnfToVirtualStructure? (← inferType src) then
+          return { stx, fvar := src, structName := info.typeName }
         let srcType ← whnf (← inferType src)
         tryPostponeIfMVar srcType
         let structName ← getStructureName srcType
@@ -1303,6 +1305,88 @@ private def elabStructInstView (s : StructInstView) (structName : Name) (structT
   return val
 
 /--
+Elaborates structure instance notation for the `+defeq` structure `info.typeName`, which has no
+structure info: `{ val := v }` becomes `N.mk v`, and `{ s with val.x := v }` becomes
+`N.mk { s.val with x := v }`.
+-/
+private def elabVirtualStructInstView (s : StructInstView) (info : VirtualStructureInfo)
+    (structType? : Option Expr) : TermElabM Expr := withRef s.ref do
+  if (← isInaccessiblePrivateName info.ctorName) then
+    throwError "invalid \{...} notation, constructor for `{.ofConstName info.typeName}` is marked as private"
+  if (← read).inPattern then
+    throwError "invalid \{...} notation in pattern, `{.ofConstName info.typeName}` is a `+defeq` \
+      structure, which has no pattern matching"
+  let fieldName := info.projName.replacePrefix info.typeName .anonymous
+  let cinfo ← getConstInfo info.ctorName
+  let us ← mkFreshLevelMVars cinfo.levelParams.length
+  let mut type ← instantiateTypeLevelParams cinfo.toConstantVal us
+  let mut params : Array Expr := #[]
+  let mut instMVars : Array MVarId := #[]
+  for _ in *...info.numParams do
+    let .forallE _ d b bi := type | throwError "unexpected constructor type"
+    let param ← mkFreshExprMVar d (if bi.isInstImplicit then .synthetic else .natural)
+    if bi.isInstImplicit then instMVars := instMVars.push param.mvarId!
+    params := params.push param
+    type := b.instantiate1 param
+  let .forallE _ fieldType _ _ := type | throwError "unexpected constructor type"
+  let structType := mkAppN (.const info.typeName us) params
+  let sources := s.sources.explicit.filter (·.structName == info.typeName)
+  if let some structType' := structType? then
+    discard <| isDefEq structType' structType
+  else if let some source := sources[0]? then
+    discard <| isDefEq (← inferType source.fvar) structType
+  let ctorFn := mkAppN (.const info.ctorName us) params
+  synthesizeAppInstMVars instMVars ctorFn
+  -- Sort the fields into one that sets the field and the ones that set fields of the field. As for
+  -- a structure, an invalid field is reported and then left out.
+  let mut direct? : Option Term := none
+  let mut nested : Array FieldView := #[]
+  for field in s.fields do
+    try
+      let (ref, rest) ← match field.lhs with
+        | .fieldName ident :: rest =>
+          unless ident.getId == fieldName do
+            throwErrorAt ident m!"`{ident.getId}` is not a field of structure `{.ofConstName info.typeName}`"
+          pure (ident, rest)
+        | .fieldIndex ref idx :: rest =>
+          if idx == 0 then
+            throwErrorAt ref m!"invalid field index, index must be greater than 0"
+          unless idx == 1 do
+            throwErrorAt ref m!"invalid field index, structure `{.ofConstName info.typeName}` has only 1 fields"
+          pure (ref, rest)
+        | _ => throwErrorAt field.ref "unexpected structure instance field"
+      addConstInfo ref info.projName
+      if direct?.isSome || (rest.isEmpty && !nested.isEmpty) then
+        throwErrorAt ref m!"field `{fieldName}` has already been specified"
+      if rest.isEmpty then
+        direct? := some field.val
+      else
+        nested := nested.push { field with lhs := rest }
+    catch ex =>
+      if (← read).errToSorry then logException ex else throw ex
+  let val ← if let some val := direct? then
+      elabTermEnsuringType val fieldType
+    else if !nested.isEmpty then
+      let sourceStxs : Array Term := sources.map fun source => ⟨mkProjStx source.stx fieldName⟩
+      let fieldStxs := nested.map (·.toSyntax)
+      let ellipsis := s.sources.implicit
+      elabTermEnsuringType (← `({ $sourceStxs,* with $fieldStxs,* $[..%$ellipsis]? })) fieldType
+    else if let some source := sources[0]? then
+      pure <| mkApp (mkAppN (.const info.projName us) params) source.fvar
+    else if s.sources.useInhabited then
+      elabTermEnsuringType (← `(default)) fieldType
+    else if s.sources.implicit.isSome then
+      mkFreshExprMVar fieldType
+    else
+      let msg := m!"Fields missing: `{fieldName}`{← mkMissingFieldsHint #[(fieldName, none)] s.ref}"
+      if (← read).errToSorry then
+        logError msg
+        mkLabeledSorry fieldType (synthetic := true) (unique := true)
+      else
+        throwError msg
+  return mkApp ctorFn val
+
+/--
 If `stx` is of the form `{ s₁, ..., sₙ with ... }` and `sᵢ` is not a local variable,
 expands into `let __src := sᵢ; { ..., __src, ... with ... }`.
 The significance of `__src` is that the variable is treated as an implementation-detail local variable,
@@ -1383,6 +1467,8 @@ private def getStructName (expectedType? : Option Expr) (sourceView : SourcesVie
   match expectedType? with
   | none => useSource ()
   | some expectedType =>
+    if let some (info, _) ← whnfToVirtualStructure? expectedType then
+      return (info.typeName, expectedType)
     let expectedType ← whnf expectedType
     match expectedType.getAppFn with
     | Expr.const constName _ =>
@@ -1421,6 +1507,8 @@ where
           | .ok r => return m!"structure instance elaboration for `{.ofConstName structName}`:{indentD r}"
           | .error msg => return m!"structure instance elaboration for `{.ofConstName structName}` failed: {msg.toMessageData}") do
         trace[Elab.structInst] "StructInstView:{indentD (toMessageData struct)}"
+        if let some info ← getVirtualStructureInfo? structName then
+          return ← withSynthesize (postpone := .yes) <| elabVirtualStructInstView struct info structType?
         withSynthesize (postpone := .yes) <| elabStructInstView struct structName structType?
 
 @[builtin_term_elab structInstDefault] def elabStructInstDefault : TermElab := fun stx expectedType? => do
@@ -1430,6 +1518,8 @@ where
       | .ok r => return m!"default value elaboration for `{.ofConstName structName}`:{indentD r}"
       | .error msg => return m!"default value elaboration for `{.ofConstName structName}` failed: {msg.toMessageData}") do
     let struct : StructInstView := { ref := stx, fields := #[], sources := sourcesView }
+    if let some info ← getVirtualStructureInfo? structName then
+      return ← withSynthesize (postpone := .yes) <| elabVirtualStructInstView struct info structType?
     withSynthesize (postpone := .yes) <| elabStructInstView struct structName structType?
 
 builtin_initialize

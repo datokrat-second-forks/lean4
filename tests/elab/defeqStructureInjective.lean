@@ -7,10 +7,13 @@ declaration.
 structure +defeq N (α : Type u) where
   toList : List α
 
-/-- info: N.mk.inj.{u} {α : Type u} {toList toList✝ : List α} : N.mk toList = N.mk toList✝ → toList = toList✝ -/
+/-- info: N.mk.inj.{u} {α : Type u} {toList toList✝ : List α} : { toList := toList } = { toList := toList✝ } → toList = toList✝ -/
 #guard_msgs in #check N.mk.inj
 
-/-- info: N.mk.injEq.{u} {α : Type u} (toList toList✝ : List α) : (N.mk toList = N.mk toList✝) = (toList = toList✝) -/
+/--
+info: N.mk.injEq.{u} {α : Type u} (toList toList✝ : List α) :
+  ({ toList := toList } = { toList := toList✝ }) = (toList = toList✝)
+-/
 #guard_msgs in #check N.mk.injEq
 
 example (a b : List Nat) (h : N.mk a = N.mk b) : a = b := N.mk.inj h

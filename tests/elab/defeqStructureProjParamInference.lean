@@ -51,7 +51,7 @@ open Lean Meta in
 /--
 info: { val := 2 }.val
 ---
-info: (D.mk 1 2).val
+info: { val := 2 }.val
 ---
 info: 2
 ---

@@ -48,8 +48,45 @@ open Meta
       throwError "Invalid `⟨...⟩` notation: The expected type of this term could not be determined"
     let usageNote := .note m!"\
       This notation can only be used when the expected type is an inductive type with a single constructor"
+    let useCtor (ctor : Name) (numExplicitFields : Nat) : TermElabM Expr := do
+      let mut args := args.getElems
+      if args.size < numExplicitFields then
+        let fieldsStr := if numExplicitFields == 1 then "fields" else "field"
+        let providedStr :=
+          if args.size == 0 then "none were"
+          else if args.size == 1 then "only 1 was"
+          else s!"only {args.size} were"
+        let errMsg := m!"Insufficient number of fields for `⟨...⟩` constructor: Constructor \
+          `{ctor}` has {numExplicitFields} explicit {fieldsStr}, but {providedStr} provided"
+        if (← read).errToSorry then
+          logError errMsg
+        else
+          throwError errMsg
+        for _ in args.size...numExplicitFields do
+          let s ← mkLabeledSorry (← mkFreshTypeMVar) (synthetic := true) (unique := false)
+          args := args.push <| ← exprToSyntax s
+      let newStx ← if args.size == numExplicitFields then
+        `($(mkCIdentFrom stx ctor (canonical := true)) $(args)*)
+      else if numExplicitFields == 0 then
+        throwError "Insufficient number of fields for `⟨...⟩` constructor: Constructor \
+          `{ctor}` does not have explicit fields, but {args.size} \
+          {if args.size == 1 then "was" else "were"} provided"
+      else
+        let extra := args[(numExplicitFields-1)...args.size]
+        let newLast ← `(⟨$[$extra],*⟩)
+        let newArgs := args[*...(numExplicitFields-1)].toArray.push newLast
+        `($(mkCIdentFrom stx ctor (canonical := true)) $(newArgs)*)
+      withMacroExpansion stx newStx $ elabTerm newStx expectedType?
     match expectedType? with
     | some expectedType =>
+      -- The field of a `+defeq` structure is explicit.
+      if let some (info, _) ← whnfToVirtualStructure? expectedType then
+        if (← isInaccessiblePrivateName info.ctorName) then
+          throwError "Invalid `⟨...⟩` notation: Constructor for `{info.typeName}` is marked as private"
+        if (← read).inPattern then
+          throwError "Invalid `⟨...⟩` notation in pattern: `{info.typeName}` is a `+defeq` structure, \
+            which has no pattern matching"
+        return ← useCtor info.ctorName 1
       let expectedType ← whnf expectedType
       if expectedType.getAppFn.isMVar then throwExpTypeUnknown
       matchConstInduct expectedType.getAppFn
@@ -67,34 +104,7 @@ open Meta
                 if (← getFVarLocalDecl xs[i]).binderInfo.isExplicit then
                   n := n + 1
               return n
-            let mut args := args.getElems
-            if args.size < numExplicitFields then
-              let fieldsStr := if numExplicitFields == 1 then "fields" else "field"
-              let providedStr :=
-                if args.size == 0 then "none were"
-                else if args.size == 1 then "only 1 was"
-                else s!"only {args.size} were"
-              let errMsg := m!"Insufficient number of fields for `⟨...⟩` constructor: Constructor \
-                `{ctor}` has {numExplicitFields} explicit {fieldsStr}, but {providedStr} provided"
-              if (← read).errToSorry then
-                logError errMsg
-              else
-                throwError errMsg
-              for _ in args.size...numExplicitFields do
-                let s ← mkLabeledSorry (← mkFreshTypeMVar) (synthetic := true) (unique := false)
-                args := args.push <| ← exprToSyntax s
-            let newStx ← if args.size == numExplicitFields then
-              `($(mkCIdentFrom stx ctor (canonical := true)) $(args)*)
-            else if numExplicitFields == 0 then
-              throwError "Insufficient number of fields for `⟨...⟩` constructor: Constructor \
-                `{ctor}` does not have explicit fields, but {args.size} \
-                {if args.size == 1 then "was" else "were"} provided"
-            else
-              let extra := args[(numExplicitFields-1)...args.size]
-              let newLast ← `(⟨$[$extra],*⟩)
-              let newArgs := args[*...(numExplicitFields-1)].toArray.push newLast
-              `($(mkCIdentFrom stx ctor (canonical := true)) $(newArgs)*)
-            withMacroExpansion stx newStx $ elabTerm newStx expectedType?
+            useCtor ctor numExplicitFields
           | [] => throwError "Invalid `⟨...⟩` notation: The expected type{inlineExpr expectedType}has no constructors"
           | _ => throwError m!"Invalid `⟨...⟩` notation: The expected type{inlineExpr expectedType}has more than one constructor"
                   ++ usageNote)

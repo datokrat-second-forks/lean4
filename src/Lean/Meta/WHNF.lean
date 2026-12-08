@@ -1260,6 +1260,22 @@ def reduceProjOf? (e : Expr) (p : Name → Bool) : MetaM (Option Expr) := do
       | none => pure none
     | _ => pure none
 
+/--
+If `type` reduces to an application `N params` of a `+defeq` structure `N`, returns the structure's
+info and `params`. The reduction stops at `N`, also where the current transparency would unfold `N`
+(for example after `unseal`), so that notation for structures finds the constructor of `N` rather
+than the field type.
+-/
+partial def whnfToVirtualStructure? (type : Expr) : MetaM (Option (VirtualStructureInfo × Array Expr)) := do
+  let type ← whnfCore type
+  if let .const n _ := type.getAppFn then
+    if let some info ← getVirtualStructureInfo? n then
+      if type.getAppNumArgs == info.numParams then
+        return some (info, type.getAppArgs)
+  match (← unfoldDefinition? type) with
+  | some type => whnfToVirtualStructure? type
+  | none => return none
+
 builtin_initialize
   registerTraceClass `Meta.whnf
   registerTraceClass `Meta.isDefEq.whnf.reduceBinOp

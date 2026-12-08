@@ -633,13 +633,46 @@ private partial def collectStructFields
   return (fieldValues, fields)
 
 /--
+Delaborates an application `N.mk params v` of the constructor of a `+defeq` structure `N` like the
+constructor application of a structure with one field.
+-/
+private def delabVirtualStructureInstance : Delab := do
+  let env ← getEnv
+  let e ← getExpr
+  let .const ctorName _ := e.getAppFn | failure
+  let some info := env.getVirtualCtorInfo? ctorName | failure
+  guard <| e.getAppNumArgs == info.numParams + 1
+  guard <| ← getPPOption getPPStructureInstances
+  guard <| (appUnexpanderAttribute.getValues env ctorName).isEmpty
+  unless e.getAppFn.constLevels!.isEmpty do
+    guard <| ← withAppFn <| not <$> getPPOption getPPUniverses
+  if ← getPPOption getPPExplicit then guard <| info.numParams == 0
+  withAppFnArgs
+    (pure ())
+    (fun _ => do guard <| ← not <$> getPPOption getPPAnalysisNamedArg)
+  let value ← withAppArg do
+    if ← getPPOption getPPAnalysisHole then `(_) else delab
+  if hasPPUsingAnonymousConstructorAttribute env info.typeName then
+    withTypeAscription (cond := (← withType <| getPPOption getPPStructureInstanceType)) do
+      withFnRefWhenTagAppFns `(⟨$value⟩)
+  else
+    let fieldName := info.projName.replacePrefix info.typeName .anonymous
+    let fieldPos ← nextExtraPos
+    let fieldId := annotatePos fieldPos (mkIdent fieldName)
+    withAppArg do addFieldInfo fieldPos info.projName fieldName fieldId (← getExpr)
+    let field ← `(structInstField|$fieldId:ident := $value)
+    let tyStx? : Option Term ← withType do
+      if ← getPPOption getPPStructureInstanceType then delab else pure none
+    withFnRefWhenTagAppFns `({ $field $[: $tyStx?]? })
+
+/--
 Delaborate structure constructor applications using structure instance notation or anonymous constructor notation.
 -/
 @[builtin_delab app]
 def delabStructureInstance : Delab := do
   let env ← getEnv
   let e ← getExpr
-  let some s ← isConstructorApp? e | failure
+  let some s ← isConstructorApp? e | delabVirtualStructureInstance
   guard <| isStructure env s.induct
   guard <| ← getPPOption getPPStructureInstances
   -- Don't use structure instance notation if an unexpander exists
