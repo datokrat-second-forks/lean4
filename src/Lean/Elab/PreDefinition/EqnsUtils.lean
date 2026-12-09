@@ -79,6 +79,15 @@ public def deltaLHS (mvarId : MVarId) : MetaM MVarId := mvarId.withContext do
 public def tryContradiction (mvarId : MVarId) : MetaM Bool := do
   mvarId.contradictionCore { useDecide := false, genDiseq := true }
 
+/--
+Returns `true` if the goal `mvarId'`, produced by splitting `mvarId`, has the same target.
+This happens when a match equation for an overlapping pattern cannot be applied: the split only
+adds the overlap hypotheses. The equation proof loops use this to detect when splitting again
+would not make progress.
+-/
+public def splitTargetUnchanged (mvarId mvarId' : MVarId) : MetaM Bool := do
+  return (← instantiateMVars (← mvarId.getType)) == (← instantiateMVars (← mvarId'.getType))
+
 partial def whnfAux (e : Expr) : MetaM Expr := do
   let e ← whnfR e
   let f := e.getAppFn

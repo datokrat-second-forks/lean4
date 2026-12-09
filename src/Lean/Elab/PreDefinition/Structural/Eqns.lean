@@ -109,7 +109,8 @@ where
       pure mvarId4
     go mvarId'
 
-  go (mvarId : MVarId) : MetaM Unit := do
+  /-- `afterStuckSplit` is set if `mvarId` was produced by a split that left the target unchanged. -/
+  go (mvarId : MVarId) (afterStuckSplit := false) : MetaM Unit := do
     withTraceNode `Elab.definition.structural.eqns (fun _ => return m!"step:\n{MessageData.ofGoal mvarId}") do
       if (← tryURefl mvarId) then
         trace[Elab.definition.structural.eqns] "tryURefl succeeded"
@@ -143,7 +144,11 @@ where
             mvarIds.forM go
           else if let some mvarIds ← splitTarget? mvarId (useNewSemantics := true) then
             trace[Elab.definition.structural.eqns] "splitTarget? succeeded"
-            mvarIds.forM go
+            mvarIds.forM fun mvarId' => do
+              let stuck ← splitTargetUnchanged mvarId mvarId'
+              if stuck && afterStuckSplit then
+                throwError "no progress at goal\n{MessageData.ofGoal mvarId}"
+              go mvarId' (afterStuckSplit := stuck)
           else
             throwError "no progress at goal\n{MessageData.ofGoal mvarId}"
 
