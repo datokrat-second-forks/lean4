@@ -66,12 +66,11 @@ where
     else
       return .continue
 
-private def simpMatchTargetCore (mvarId : MVarId) (matchDeclName : Name) (matchEqDeclName : Name)
-    (mustRewrite : Bool) : MetaM MVarId := do
+private def simpMatchTargetCore (mvarId : MVarId) (matchDeclName : Name) (matchEqDeclName : Name) : MetaM MVarId := do
   mvarId.withContext do
     let target ← instantiateMVars (← mvarId.getType)
     let r ← simpMatchCore matchDeclName matchEqDeclName target
-    if mustRewrite && r.expr == target then
+    if r.expr == target then
       throwError "`split` tactic failed to rewrite the goal using `{.ofConstName matchEqDeclName}`\n{MessageData.ofGoal mvarId}"
     match r.proof? with
     | some proof => mvarId.replaceTargetEq r.expr proof
@@ -350,15 +349,14 @@ def throwDiscrGenError (e : Expr) : MetaM α :=
 
 /--
 Splits the `match` application `e` in the target of `mvarId`, and rewrites each resulting goal with
-the corresponding match equation. If `mustRewrite` is `true`, fails if one of these rewrites does
-not change the goal, which happens when the equation of an overlapping pattern cannot be applied.
+the corresponding match equation. Fails if one of these rewrites does not change the goal.
 -/
-def splitMatch (mvarId : MVarId) (e : Expr) (mustRewrite := false) : MetaM (List MVarId) := mvarId.withContext do
+def splitMatch (mvarId : MVarId) (e : Expr) : MetaM (List MVarId) := mvarId.withContext do
   let some app ← matchMatcherApp? e | throwInternalMisuseError m!"Internal error in `split` tactic: Match application expected{indentExpr e}"
   let matchEqns ← Match.getEquationsFor app.matcherName
   let mvarIds ← applyMatchSplitter mvarId app.matcherName app.matcherLevels app.params app.discrs
   let (_, mvarIds) ← mvarIds.foldlM (init := (0, [])) fun (i, mvarIds) mvarId => do
-    let mvarId ← simpMatchTargetCore mvarId app.matcherName matchEqns.eqnNames[i]! mustRewrite
+    let mvarId ← simpMatchTargetCore mvarId app.matcherName matchEqns.eqnNames[i]!
     return (i+1, mvarId::mvarIds)
   return mvarIds.reverse
 
@@ -369,11 +367,8 @@ open Split
 /--
 Splits an `if-then-else` of `match`-expression in the goal target.
 If `useNewSemantics` is `true`, the flag `backward.split` is ignored. Recall this flag only affects the split of `if-then-else` expressions.
-If `mustRewrite` is `true`, a `match`-expression is only split if every resulting goal can be
-rewritten with its match equation (see `Split.splitMatch`).
 -/
-partial def splitTarget? (mvarId : MVarId) (splitIte := true) (useNewSemantics := false)
-    (mustRewrite := false) : MetaM (Option (List MVarId)) := commitWhenSome? do mvarId.withContext do
+partial def splitTarget? (mvarId : MVarId) (splitIte := true) (useNewSemantics := false) : MetaM (Option (List MVarId)) := commitWhenSome? do mvarId.withContext do
   let target ← instantiateMVars (← mvarId.getType)
   let rec go (badCases : ExprSet) : MetaM (Option (List MVarId)) := do
     if let some e ← findSplit? target (if splitIte then .both else .match) badCases then
@@ -381,7 +376,7 @@ partial def splitTarget? (mvarId : MVarId) (splitIte := true) (useNewSemantics :
         return (← splitIfTarget? mvarId (useNewSemantics := useNewSemantics)).map fun (s₁, s₂) => [s₁.mvarId, s₂.mvarId]
       else
         try
-          splitMatch mvarId e (mustRewrite := mustRewrite)
+          splitMatch mvarId e
         catch ex =>
           if isDiscrGenException ex then
             trace[split.failure] mkDiscrGenErrorMsg e

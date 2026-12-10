@@ -313,7 +313,7 @@ partial def mkEqnProof (declName : Name) (type : Expr) : MetaM Expr := do
         | TacticResultCNM.noChange =>
           if let some mvarIds ← casesOnStuckLHS? mvarId then
             mvarIds.forM go
-          else if let some mvarIds ← splitTarget? mvarId (useNewSemantics := true) (mustRewrite := true) then
+          else if let some mvarIds ← splitTarget? mvarId (useNewSemantics := true) then
             (← mvarIds.filterMapM unifyDiscrEqs).forM go
           else if let some mvarId ← rwMatcherLHS? mvarId then
             go mvarId
