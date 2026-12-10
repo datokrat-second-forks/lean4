@@ -50,13 +50,9 @@ def tacticCheckInstances : Linter where
         -- - `goalsAfter` catches the result of this tactic — so `unfold foo`
         --   gets blamed, not the next tactic whose `goalsBefore` inherits it.
         --
-        -- For each goal, we run `check` first at `.default` transparency
-        -- (bailing out if it fails — that's a more fundamental problem), then
-        -- (after resetting the unfold counter) at `.implicit`. If the
-        -- `.implicit` check fails, the defs unfolded at `.default` but not at
-        -- `.implicit` are the candidates for `@[implicit_reducible]` and get
-        -- reported to the user. The pattern mirrors `mkUnfoldAxiomsNote` in
-        -- `Lean.Meta.Check`.
+        -- If a goal is type-correct at `.default` but not at `.implicit`, the defs unfolded at
+        -- `.default` but not at `.implicit` are the candidates for `@[implicit_reducible]` and get
+        -- reported to the user.
         -- `kind` selects the wording of the warning:
         --   * "initial" — the failure is in `goalsBefore` of the first tactic
         --     (i.e. the `by` block started with a bad goal).
@@ -65,42 +61,19 @@ def tacticCheckInstances : Linter where
         let checkGoal (kind : String) (g : MVarId) : MetaM (Option MessageData) := do
           let some mdecl := (← getMCtx).findDecl? g | return none
           let target ← instantiateMVars mdecl.type
-          let origDiag := (← get).diag
-          let result : Option MessageData ← Meta.withLCtx mdecl.lctx #[] <|
-              withOptions (diagnostics.set · true) do
-            -- If the goal is not even type-correct at `.default`, bail out —
-            -- this is a different (more fundamental) problem.
-            try Meta.check target .default catch _ => return none
-            let counterDefault := (← get).diag.unfoldCounter
-            -- Reset and try at `.implicit`.
-            modify ({ · with diag := origDiag })
-            try
-              Meta.check target .implicit
+          Meta.withLCtx mdecl.lctx #[] do
+            let some (e, candidates) ← Meta.checkAtImplicitTransparency? target | return none
+            if candidates.isEmpty then
               return none
-            catch e =>
-              let counterInst := (← get).diag.unfoldCounter
-              let diff := Meta.subCounters counterDefault counterInst
-              let env ← getEnv
-              let candidates : List MessageData :=
-                diff.toList.filterMap fun (n, count) => do
-                  guard <| count > 0
-                  guard <| getReducibilityStatusCore env n matches .semireducible
-                  guard <| !Meta.isInstanceCore env n
-                  return m!"{.ofConstName n}"
-              if candidates.isEmpty then
-                return none
-              let remedy : MessageData := match kind with
-                | "initial" => "consider rephrasing the goal or marking"
-                | _         => "consider using propositional rewriting or marking"
-              return some m!"{kind} tactic goal is not type-correct at \
-                `.implicit` transparency; {remedy} some of the following as \
-                `@[implicit_reducible]`:\
-                {indentD (.joinSep candidates Format.line)}\n\
-                Full error:\
-                {indentD e.toMessageData}"
-          -- Always restore the original diagnostics snapshot.
-          modify ({ · with diag := origDiag })
-          return result
+            let remedy : MessageData := match kind with
+              | "initial" => "consider rephrasing the goal or marking"
+              | _         => "consider using propositional rewriting or marking"
+            return some m!"{kind} tactic goal is not type-correct at \
+              `.implicit` transparency; {remedy} some of the following as \
+              `@[implicit_reducible]`:\
+              {indentD (.joinSep (candidates.toList.map (m!"{.ofConstName ·}")) Format.line)}\n\
+              Full error:\
+              {indentD e.toMessageData}"
         let check (kind : String) (goals : List MVarId) : MetaM (Option MessageData) := do
           for g in goals do
             if let some msg ← checkGoal kind g then

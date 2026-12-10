@@ -13,6 +13,7 @@ import Lean.Meta.Tactic.Refl
 import Lean.Meta.Tactic.Delta
 import Lean.Meta.Tactic.SplitIf
 import Lean.Meta.Tactic.Contradiction
+import Lean.Meta.Diagnostics
 
 /-!
 This module contains helpers useful to prove unfolding and/or equational theorems.
@@ -95,5 +96,41 @@ public def whnfReducibleLHS? (mvarId : MVarId) : MetaM (Option MVarId) := mvarId
     return some (← mvarId.replaceTargetDefEq (← mkEq lhs' rhs))
   else
     return none
+
+/--
+Runs `prove`, which proves the equation `type` of `declName`. If `prove` fails while
+`backward.isDefEq.respectTransparency.types` is enabled, runs `prove` again with this option
+disabled. If the second run succeeds, logs a warning that describes the transparency problem.
+Otherwise throws the error of the first run.
+-/
+public def withTransparencyTypesFallback (declName : Name) (type : Expr) (prove : MetaM α) : MetaM α := do
+  let s ← saveState
+  try
+    prove
+  catch ex =>
+    unless (← getOptions).getBool `backward.isDefEq.respectTransparency.types true do throw ex
+    s.restore
+    let r ← try
+      withOptions (·.setBool `backward.isDefEq.respectTransparency.types false) prove
+    catch _ =>
+      throw ex
+    let reason ← match ← checkAtImplicitTransparency? type with
+      | some (e, candidates) =>
+        let remedy : MessageData :=
+          if candidates.isEmpty then "Consider changing the definition."
+          else m!"Consider changing the definition, or marking some of the following as \
+            `@[implicit_reducible]`:\
+            {indentD (.joinSep (candidates.toList.map (m!"{.ofConstName ·}")) Format.line)}"
+        pure m!"The equation is not type-correct at `.implicit` transparency. {remedy}\n\
+          Full error:{indentD e.toMessageData}"
+      | none =>
+        pure m!"Probably a term in the definition is type-correct only at `.default` transparency, \
+          for example because the elaborator unfolded a semireducible type synonym. Then `isDefEq` \
+          rejects metavariable assignments with this term at `.implicit` transparency."
+    logWarning m!"the equation generator for `{.ofConstName declName}` failed on the proof of\
+      {indentExpr type}\n\
+      The equation generator succeeded only after it disabled \
+      `backward.isDefEq.respectTransparency.types`. {reason}"
+    return r
 
 end Lean.Elab.Eqns

@@ -282,7 +282,8 @@ partial def mkEqnProof (declName : Name) (type : Expr) : MetaM Expr := do
     let rfl : MetaM Unit := do
       unless (← tryURefl mvarId #[declName]) do throwError "`rfl` failed"
       trace[Elab.definition.eqns] "proved directly by rfl"
-    reflOrProve rfl do go (← unfoldLHS declName mvarId)
+    withTransparencyTypesFallback declName type do
+      reflOrProve rfl do go (← unfoldLHS declName mvarId)
     instantiateMVars main
   where
   /--

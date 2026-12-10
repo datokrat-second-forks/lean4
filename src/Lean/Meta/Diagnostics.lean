@@ -8,6 +8,7 @@ module
 prelude
 public import Lean.Meta.Basic
 import Lean.PrettyPrinter
+import Lean.Meta.Check
 
 public section
 
@@ -116,5 +117,32 @@ def reportDiag : MetaM Unit := do
     -- Reset any reported diagnostics, so that `reportDiag` can be called again
     modify (fun s => { s with diag := {} })
     modifyEnv (Kernel.setDiagnostics · {})
+
+/--
+Checks `e` at `.default` and then at `.implicit` transparency. If `e` is type-correct at `.default`
+but not at `.implicit`, returns the error of the `.implicit` check and the semireducible
+non-instance constants that `check` unfolds at `.default` but not at `.implicit`. These constants
+are the candidates for `@[implicit_reducible]`. Otherwise returns `none`.
+-/
+def checkAtImplicitTransparency? (e : Expr) : MetaM (Option (Exception × Array Name)) := do
+  let origDiag := (← get).diag
+  let result ← withOptions (diagnostics.set · true) do
+    try check e .default catch _ => return none
+    let counterDefault := (← get).diag.unfoldCounter
+    modify ({ · with diag := origDiag })
+    try
+      check e .implicit
+      return none
+    catch ex =>
+      let diff := subCounters counterDefault (← get).diag.unfoldCounter
+      let env ← getEnv
+      let candidates := diff.toList.toArray.filterMap fun (n, count) => do
+        guard <| count > 0
+        guard <| getReducibilityStatusCore env n matches .semireducible
+        guard <| !isInstanceCore env n
+        return n
+      return some (ex, candidates)
+  modify ({ · with diag := origDiag })
+  return result
 
 end Lean.Meta

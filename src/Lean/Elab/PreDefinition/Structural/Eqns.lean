@@ -74,6 +74,7 @@ Creates the proof of the unfolding theorem for `declName` with type `type`. It
 -/
 partial def mkProof (declName : Name) (type : Expr) : MetaM Expr := do
   withTraceNode `Elab.definition.structural.eqns (fun _ => return m!"proving:{indentExpr type}") do
+    withTransparencyTypesFallback declName type do
     prependError m!"failed to generate equational theorem for `{.ofConstName declName}`" do
     withNewMCtxDepth do
       let main ← mkFreshExprSyntheticOpaqueMVar type
