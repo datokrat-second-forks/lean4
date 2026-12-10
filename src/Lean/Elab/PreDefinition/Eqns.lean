@@ -291,10 +291,8 @@ partial def mkEqnProof (declName : Name) (type : Expr) : MetaM Expr := do
 
   Currently used for non-recursive functions and partial fixpoints; maybe later well-founded
   recursion and structural recursion can and should use this too.
-
-  `afterStuckSplit` is set if `mvarId` was produced by a split that left the target unchanged.
   -/
-  go (mvarId : MVarId) (afterStuckSplit := false) : MetaM Unit := do
+  go (mvarId : MVarId) : MetaM Unit := do
     withTraceNode `Elab.definition.eqns (fun _ => return m!"step:\n{MessageData.ofGoal mvarId}") do
     let rfl : MetaM Unit := do
       unless (← tryURefl mvarId) do throwError "`rfl` failed"
@@ -315,13 +313,8 @@ partial def mkEqnProof (declName : Name) (type : Expr) : MetaM Expr := do
         | TacticResultCNM.noChange =>
           if let some mvarIds ← casesOnStuckLHS? mvarId then
             mvarIds.forM go
-          else if let some mvarIds ← splitTarget? mvarId (useNewSemantics := true) then
-            (← mvarIds.filterMapM unifyDiscrEqs).forM fun mvarId' => do
-              let stuck ← splitTargetUnchanged mvarId mvarId'
-              if stuck && afterStuckSplit then
-                throwError "failed to generate equational theorem for `{.ofConstName declName}`: \
-                  splitting made no progress at goal\n{MessageData.ofGoal mvarId}"
-              go mvarId' (afterStuckSplit := stuck)
+          else if let some mvarIds ← splitTarget? mvarId (useNewSemantics := true) (mustRewrite := true) then
+            (← mvarIds.filterMapM unifyDiscrEqs).forM go
           else if let some mvarId ← rwMatcherLHS? mvarId then
             go mvarId
           else
