@@ -51,8 +51,9 @@ private def addDefeqStructureCtorProj (declName ctorName projName fieldName : Na
     let ctorParams := implicitParams ++ overrides.toArray.map fun (p, _, bi) => (p.fvarId!, bi)
     -- Importers can only reduce `projName (ctorName a)` in the kernel if both bodies are exposed.
     let exposed := (← getEnv).hasExposedBody declName
+    -- As for a normal structure, a private member is elaborated outside of exporting mode.
     let addIdentity (name argName : Name) (argType resultType : Expr) : TermElabM Unit :=
-      withLocalDeclD argName argType fun a => do
+      withoutExporting (when := isPrivateName name) <| withLocalDeclD argName argType fun a => do
         let type ← mkForallFVars (params.push a) resultType
         let value ← mkLambdaFVars (params.push a) a
         let hints := .regular (getMaxHeight (← getEnv) value + 1)
@@ -70,16 +71,23 @@ private def addDefeqStructureCtorProj (declName ctorName projName fieldName : Na
     return params.size
 
 /--
-The doc comment of a `+defeq` structure's constructor or field, whose `declModifiers` may consist
-of nothing else.
+Elaborates the modifiers `mods` of the constructor or the field (`what`, capitalized `What`) of a
+`+defeq` structure with modifiers `structModifiers`. As for a normal structure, these can be a doc comment, a
+visibility and `protected`.
 -/
-private def memberDocComment? (mods : Syntax) (what : String) :
-    CommandElabM (Option (TSyntax ``Parser.Command.docComment)) := do
-  for i in [1:mods.getNumArgs] do
-    unless mods[i].isNone do
-      throwErrorAt mods[i] "Invalid modifier: The {what} of a `+defeq` structure can only be \
-        preceded by a doc comment"
-  return if mods[0].isNone then none else some ⟨mods[0][0]⟩
+private def elabMemberModifiers (mods : Syntax) (what What : String) (structModifiers : Modifiers) :
+    CommandElabM Modifiers := do
+  let modifiers ← elabModifiers ⟨mods⟩
+  unless modifiers.attrs.isEmpty && modifiers.computeKind matches .regular &&
+      modifiers.recKind matches .default && !modifiers.isUnsafe do
+    throwErrorAt mods "Invalid modifier: The {what} of a `+defeq` structure can only have a doc \
+      comment, a visibility and `protected`"
+  if modifiers.isPrivate && structModifiers.isPrivate then
+    throwErrorAt mods "{What} cannot be marked `private` because it is already in a `private` \
+      structure"
+  if modifiers.isProtected && structModifiers.isPrivate then
+    throwErrorAt mods "{What} cannot be marked `protected` because this structure is `private`"
+  return modifiers
 
 /--
 Elaborates the `structure` declaration `stx`, with elaborated modifiers `modifiers`, as a `+defeq`
@@ -111,23 +119,32 @@ def elabDefeqStructure (modifiers : Modifiers) (stx : Syntax) : CommandElabM Uni
   let projId : Ident := ⟨field[1]⟩
   -- `typeSpec`: `" : " >> termParser`
   let ty : Term := ⟨field[2][1][0][1]⟩
-  let ctorDoc? ← match ctor? with
-    | some ctor => memberDocComment? ctor[0] "constructor"
-    | none => pure none
-  let projDoc? ← memberDocComment? field[0] "field"
+  let mut ctorModifiers ← match ctor? with
+    | some ctor => elabMemberModifiers ctor[0] "constructor" "Constructor" modifiers
+    | none => pure {}
+  let projModifiers ← elabMemberModifiers field[0] "field" "Field" modifiers
+  -- As for a normal structure, a private field implies a private constructor in the module system.
+  if (← getEnv).header.isModule && projModifiers.isPrivate && !ctorModifiers.isPrivate then
+    if let some ctor := ctor? then
+      throwErrorAt ctor "Constructor must be `private` because the field of this structure is \
+        `private`"
+    ctorModifiers := { ctorModifiers with visibility := .private }
   let isPublic := modifiers.isInferredPublic (← getEnv)
   let { declName, .. } ← liftTermElabM <|
     Term.expandDeclId (← getCurrNamespace) (← getLevelNames) declId modifiers
+  let memberName (mods : Modifiers) (n : Name) : CommandElabM Name := do
+    let env ← getEnv
+    return if mods.isInferredPublic env then n else mkPrivateName env n
   let ctorRef := match ctor? with
     | some ctor => ctor[1]
     | none => declId.raw
-  let ctorName := declName ++ (match ctor? with
+  let ctorName ← memberName ctorModifiers <| declName ++ (match ctor? with
     | some ctor => ctor[1].getId
     | none => `mk)
   -- As for a structure, the field name is not hygienic.
   let fieldName := projId.getId.eraseMacroScopes
-  let projName := declName ++ fieldName
-  if projName == ctorName then
+  let projName ← memberName projModifiers (declName ++ fieldName)
+  if privateToUserName projName == privateToUserName ctorName then
     throwErrorAt projId "Invalid field name `{fieldName}`: This is the name of the structure \
       constructor"
   for n in [ctorName, projName] do
@@ -147,19 +164,21 @@ def elabDefeqStructure (modifiers : Modifiers) (stx : Syntax) : CommandElabM Uni
     | none => #[]
   let numParams ← liftTermElabM <| withRef ctorRef <|
     addDefeqStructureCtorProj declName ctorName projName fieldName ctorBinders
-  addDeclarationRangesFromSyntax ctorName ctorRef
-  addDeclarationRangesFromSyntax projName projId
-  liftTermElabM do
-    addDocString' ctorName (mkNullNode ctorBinders) ctorDoc?
-    addDocString' projName (mkNullNode #[]) projDoc?
-  if ctor?.isSome then
-    addConstInfo ctorRef ctorName
-  addConstInfo projId projName
-  for n in [declName, ctorName, projName] do
-    setIrreducibleAttribute n
+  setIrreducibleAttribute declName
+  let members := [(ctorName, ctorRef, ctorModifiers, ctorBinders, ctor?.isSome),
+    (projName, projId.raw, projModifiers, #[], true)]
+  for (n, ref, mods, binders, hasInfo) in members do
+    withoutExporting (when := isPrivateName n) do
+      addDeclarationRangesFromSyntax n ref
+      liftTermElabM <| addDocString' n (mkNullNode binders) mods.docString?
+      if hasInfo then
+        addConstInfo ref n
+      if mods.isProtected then
+        modifyEnv (addProtected · n)
+      setIrreducibleAttribute n
   modifyEnv (registerVirtualStructure · { typeName := declName, ctorName, projName, numParams })
   liftTermElabM <| mkVirtualInjectiveTheorems ctorName projName numParams
   for n in [ctorName, projName] do
-    liftCoreM <| enableRealizationsForConst n
+    withoutExporting (when := isPrivateName n) <| liftCoreM <| enableRealizationsForConst n
 
 end Lean.Elab.Command

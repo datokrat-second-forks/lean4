@@ -47,3 +47,36 @@ run_meta do
 example (n : Nat) : InPublicSection.toNat (InPublicSection.mk n) = n := rfl
 
 end
+
+/-!
+As for a normal structure in the module system, a private field implies a private constructor. The
+type and the public members stay public.
+-/
+
+public structure +defeq PubPrivProj where
+  private toNat : Nat
+
+public structure +defeq PubPrivCtor where
+  private mk ::
+  toNat : Nat
+
+/--
+error: Constructor must be `private` because the field of this structure is `private`
+-/
+#guard_msgs in
+public structure +defeq PubPrivBad where
+  mk ::
+  private toNat : Nat
+
+open Lean in
+run_meta do
+  let env ← getEnv
+  for (n, priv) in [(`PubPrivProj, false), (`PubPrivProj.mk, true), (`PubPrivProj.toNat, true),
+      (`PubPrivCtor, false), (`PubPrivCtor.mk, true), (`PubPrivCtor.toNat, false)] do
+    let [c] ← resolveGlobalConst (mkIdent n) | throwError "{n} not found"
+    unless isPrivateName c == priv do throwError "expected {n} to have private = {priv}"
+  for n in [``PubPrivProj, ``PubPrivCtor, ``PubPrivCtor.toNat] do
+    unless env.hasExposedBody n do throwError "expected {n} to be exposed"
+
+example (n : Nat) : PubPrivProj.toNat (PubPrivProj.mk n) = n := rfl
+example (n : Nat) : PubPrivCtor.toNat (PubPrivCtor.mk n) = n := rfl

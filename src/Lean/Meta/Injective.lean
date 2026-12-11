@@ -209,11 +209,11 @@ structure, as `mkInjectiveTheorems` does for a one-field structure. The proofs a
 -/
 def mkVirtualInjectiveTheorems (ctorName projName : Name) (numParams : Nat) : MetaM Unit := do
   unless (← getEnv).contains ``Eq.propIntro && genInjectivity.get (← getOptions) do return
+  withLCtx {} {} <| withExporting (isExporting := !isPrivateName ctorName) do
   let ctorInfo ← getConstInfo ctorName
   if ctorInfo.isUnsafe then return
   let levelParams := ctorInfo.levelParams
   let us := levelParams.map mkLevelParam
-  withLCtx {} {} <| withExporting (isExporting := !isPrivateName ctorName) do
   forallBoundedTelescope ctorInfo.type numParams fun params type => do
     let .forallE n d _ _ := type | throwError "unexpected constructor type for `{ctorName}`"
     if ← isProp d then return

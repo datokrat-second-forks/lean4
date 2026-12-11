@@ -122,9 +122,96 @@ end
 #guard_msgs in structure +defeq TypedBinder (α : Type) where mk (x : Nat) :: val : α
 
 /--
-error: Invalid modifier: The constructor of a `+defeq` structure can only be preceded by a doc comment
+error: Invalid modifier: The constructor of a `+defeq` structure can only have a doc comment, a visibility and `protected`
 -/
 #guard_msgs in structure +defeq AttrCtor where @[simp] mk :: val : Nat
 
-/-- error: Invalid modifier: The field of a `+defeq` structure can only be preceded by a doc comment -/
-#guard_msgs in structure +defeq PrivProj where private val : Nat
+/--
+error: Invalid modifier: The field of a `+defeq` structure can only have a doc comment, a visibility and `protected`
+-/
+#guard_msgs in structure +defeq NoncompProj where noncomputable val : Nat
+
+/-! As for a normal structure, the constructor and the field can be `private` or `protected`. -/
+
+structure +defeq PrivCtor where
+  private mk ::
+  val : Nat
+
+structure +defeq PrivProj where
+  private val : Nat
+
+namespace Prot
+
+structure +defeq ProtCtor where
+  protected mk ::
+  val : Nat
+
+structure +defeq ProtProj where
+  protected val : Nat
+
+end Prot
+
+private structure +defeq PrivStruct where
+  val : Nat
+
+open Lean Elab Command in
+/--
+info: PrivCtor.mk: private true, protected false
+---
+info: PrivCtor.val: private false, protected false
+---
+info: PrivProj.mk: private false, protected false
+---
+info: PrivProj.val: private true, protected false
+---
+info: Prot.ProtCtor.mk: private false, protected true
+---
+info: Prot.ProtCtor.val: private false, protected false
+---
+info: Prot.ProtProj.mk: private false, protected false
+---
+info: Prot.ProtProj.val: private false, protected true
+---
+info: PrivStruct.mk: private true, protected false
+---
+info: PrivStruct.val: private true, protected false
+-/
+#guard_msgs in
+run_cmd do
+  for n in [`PrivCtor.mk, `PrivCtor.val, `PrivProj.mk, `PrivProj.val, `Prot.ProtCtor.mk,
+      `Prot.ProtCtor.val, `Prot.ProtProj.mk, `Prot.ProtProj.val, `PrivStruct.mk, `PrivStruct.val] do
+    let [c] ← liftCoreM <| resolveGlobalConst (mkIdent n) | throwError "{n} not found"
+    logInfo m!"{n}: private {isPrivateName c}, protected {isProtected (← getEnv) c}"
+
+-- Private members are usable in the same file, and they reduce as before.
+example (n : Nat) : (PrivCtor.mk n).val = n := rfl
+example (n : Nat) : (PrivProj.mk n).val = n := rfl
+example (a b : Nat) (h : PrivCtor.mk a = PrivCtor.mk b) : a = b := PrivCtor.mk.inj h
+
+-- `open` does not bring protected members into scope.
+open Prot.ProtProj in
+/-- error: Unknown identifier `val` -/
+#guard_msgs in
+#check (val : Prot.ProtProj → Nat)
+
+open Prot.ProtProj in
+/-- info: mk : Nat → Prot.ProtProj -/
+#guard_msgs in
+#check (mk : Nat → Prot.ProtProj)
+
+/--
+error: Constructor cannot be marked `private` because it is already in a `private` structure
+-/
+#guard_msgs in private structure +defeq PrivPrivCtor where private mk :: val : Nat
+
+/-- error: Field cannot be marked `private` because it is already in a `private` structure -/
+#guard_msgs in private structure +defeq PrivPrivProj where private val : Nat
+
+/-- error: Constructor cannot be marked `protected` because this structure is `private` -/
+#guard_msgs in private structure +defeq PrivProtCtor where protected mk :: val : Nat
+
+/-- error: Field cannot be marked `protected` because this structure is `private` -/
+#guard_msgs in private structure +defeq PrivProtProj where protected val : Nat
+
+/-- error: Invalid field name `val`: This is the name of the structure constructor -/
+#guard_msgs in structure +defeq PrivClash where private val :: val : Nat

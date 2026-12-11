@@ -539,7 +539,8 @@ structure StructureConfig where
   Modifiers, parameters, universe parameters, section variables and auto-bound implicits are
   handled exactly as for `def`. The structure has a single field, without binders or default
   value, and does not extend other structures. As for any structure, the constructor is `mk`
-  unless named, the constructor and the field can carry doc comments, explicit parameters become
+  unless named, the constructor and the field can carry doc comments and visibility and
+  `protected` modifiers, explicit parameters become
   implicit in both, and binders after the constructor's name update the binder kinds of the
   parameters in the constructor, as in `toLp (p) ::`.
 
