@@ -2506,9 +2506,10 @@ Virtual analog of `isDefEqProj.isDefEqSingleton` for the projections of `+defeq`
 Like the other eta rules, this is a last resort: the assignment it manufactures is definitionally
 equal to any competing one but syntactically larger, so whenever the other side can be brought into
 the form `projName params w` we prefer `?m ... =?= w`. A real structure's projection only reaches
-`isDefEqProj.isDefEqSingleton` as a `.proj` node, i.e. after `whnfCore`, lazy delta reduction and
-`isDefEqApp` have had their turn; hence the call site below and the check declining an application
-of the same projection, which `isDefEqApp` solves first-order.
+`isDefEqProj.isDefEqSingleton` as a `.proj` node, i.e. after `whnfCore` and lazy delta reduction
+have had their turn; hence the call site below. An application of the same projection on the other
+side is declined because `isDefEqDelta` already compared the arguments of
+`projName params (?m ...) =?= projName params w` (see `tryHeuristic`).
 -/
 private def isDefEqVirtualProj (t v : Expr) : MetaM Bool := do
   let .const projName us := t.getAppFn | return false
