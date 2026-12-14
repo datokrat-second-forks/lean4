@@ -2511,7 +2511,7 @@ have had their turn; hence the call site below. An application of the same proje
 side is declined because `isDefEqDelta` already compared the arguments of
 `projName params (?m ...) =?= projName params w` (see `tryHeuristic`).
 -/
-private def isDefEqVirtualProj (t v : Expr) : MetaM Bool := do
+private def isDefEqVirtualProjEta (t v : Expr) : MetaM Bool := do
   let .const projName us := t.getAppFn | return false
   let some info ← getVirtualProjInfo? projName | return false
   -- As in `isDefEqProj.isDefEqSingleton`, see issue #2011.
@@ -2548,7 +2548,7 @@ private def isExprDefEqExpensive (t : Expr) (s : Expr) : MetaM Bool := do
       return true
     if (← (isDefEqVirtualEtaStruct t s <||> isDefEqVirtualEtaStruct s t)) then
       return true
-    if (← (isDefEqVirtualProj t s <||> isDefEqVirtualProj s t)) then return true
+    if (← (isDefEqVirtualProjEta t s <||> isDefEqVirtualProjEta s t)) then return true
     if t.isConst && s.isConst then
       if t.constName! == s.constName! then isListLevelDefEqAux t.constLevels! s.constLevels! else return false
     else if (← pure t.isApp <&&> pure s.isApp) then
