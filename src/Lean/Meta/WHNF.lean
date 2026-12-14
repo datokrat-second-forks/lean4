@@ -992,6 +992,8 @@ according to `Meta.Config.proj`. A `+defeq` structure's projection is `@[irreduc
 step, so `isDefEq` compares the arguments of two applications of `N.proj` before it reduces them.
 -/
 def reduceVirtualProjWithDelta? (e : Expr) : MetaM (Option Expr) := do
+  -- A real projection function is `@[reducible]`, so it is not unfolded at `.none`.
+  if (← getTransparency) == .none then return none
   match (← getConfig).proj with
   | .no            => return none
   | .yes           => reduceVirtualProjCore? e whnfCore

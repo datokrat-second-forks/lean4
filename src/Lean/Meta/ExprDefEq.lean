@@ -1633,8 +1633,9 @@ private def isDeltaCandidate? (t : Expr) : MetaM (Option ConstantInfo) := do
     if let some info ← getUnfoldableConst? c then return some info
     -- A `+defeq` structure's projection is `@[irreducible]`, but `unfoldDefinition?` still
     -- reduces it on a constructor application, just as it unfolds a real structure's projection
-    -- function.
-    if (← getVirtualProjInfo? c).isSome then return (← getEnv).find? c
+    -- function. Like that function, which is `@[reducible]`, it is not a candidate at `.none`.
+    if (← getTransparency) != .none && (← getVirtualProjInfo? c).isSome then
+      return (← getEnv).find? c
     return none
   | _ => pure none
 
@@ -2514,6 +2515,8 @@ side is declined because `isDefEqDelta` already compared the arguments of
 private def isDefEqVirtualProjEta (t v : Expr) : MetaM Bool := do
   let .const projName us := t.getAppFn | return false
   let some info ← getVirtualProjInfo? projName | return false
+  -- At `.none`, a real projection function is not unfolded to a `.proj` node.
+  if (← getTransparency) == .none then return false
   -- As in `isDefEqProj.isDefEqSingleton`, see issue #2011.
   if isClass (← getEnv) info.typeName then return false
   unless t.getAppNumArgs == info.numParams + 1 do return false
