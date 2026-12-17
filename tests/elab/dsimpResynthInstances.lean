@@ -4,7 +4,8 @@ module
 Tests for `backward.dsimp.preventMistypedInstances`: after a definitional rewrite of an argument, `simp` and
 `dsimp` check the instance arguments whose types depend on it at `.instances` transparency.
 A resynthesized instance is adopted when it is defeq to the old one at `.implicit`
-transparency; otherwise the rewrite of the argument is refused.
+transparency. If there is none, `simp` simplifies the argument again and refuses only the steps
+after which the instance argument has no usable replacement.
 
 The check is enabled explicitly so that the tests are independent of the option's default,
 which differs between toolchain branches.
@@ -36,13 +37,9 @@ warning. `g_eq` then still applies, and the goal closes.
 -/
 
 /--
-warning: The simplifier did not simplify the argument
-  natZero
-to
-  0
-inside
+warning: The simplifier did not apply the rewrite with natZero_def inside
   g natZero
-because the instance argument
+The instance argument
   instXNatZero
 would then not have the expected type at `.instances` transparency, and no usable replacement instance was found.
 
@@ -91,13 +88,9 @@ Standalone `dsimp` refuses the rewrite inside `g` but performs it elsewhere.
 -/
 
 /--
-warning: The simplifier did not simplify the argument
-  natZero
-to
-  0
-inside
+warning: The simplifier did not apply the rewrite with natZero_def inside
   g natZero
-because the instance argument
+The instance argument
   instXNatZero
 would then not have the expected type at `.instances` transparency, and no usable replacement instance was found.
 
@@ -171,13 +164,9 @@ example : g natZero = 1 := by
 end
 
 /--
-warning: The simplifier did not simplify the argument
-  natZero
-to
-  0
-inside
+warning: The simplifier did not apply the rewrite with natZero_def inside
   g natZero
-because the instance argument
+The instance argument
   instXNatZero
 would then not have the expected type at `.instances` transparency, and no usable replacement instance was found.
 
@@ -290,4 +279,232 @@ def hW (n : Nat) (_ : ∀ _ : Fin n, W) : Nat := n
 example (h : ∀ _ : Fin natZero, W) : hW natZero h = natZero := by
   dsimp only [natZero_def]
   guard_target =ₛ hW 0 h = 0
+  rfl
+
+/-!
+## Refusal of single steps
+
+The examples below have an instance argument without a usable replacement, so `dsimp` simplifies
+the arguments again and checks the instance arguments after every step.
+-/
+
+@[reducible]
+def natOne := 1
+
+theorem natOne_def : natOne = 1 := rfl
+
+/-!
+Two arguments: only the rewrite `natZero ↦ 0` is refused. The rewrite `natOne ↦ 1` of the other
+argument stays, because `X2 natZero natOne` and `X2 natZero 1` agree at `.instances` transparency.
+-/
+
+class X2 (a b : Nat)
+
+instance instX2 : X2 natZero natOne where
+
+def g2 (a b : Nat) [X2 a b] : Nat := a + b
+
+/--
+warning: The simplifier did not apply the rewrite with natZero_def inside
+  g2 natZero natOne
+The instance argument
+  instX2
+would then not have the expected type at `.instances` transparency, and no usable replacement instance was found.
+
+Note: Disable this warning with `set_option warning.simp.mistypedInstance false`, or the whole check with `set_option backward.dsimp.preventMistypedInstances false`.
+-/
+#guard_msgs in
+example : g2 natZero natOne = 1 := by
+  dsimp only [natZero_def, natOne_def]
+  guard_target =ₛ g2 natZero 1 = 1
+  rfl
+
+/-!
+Nested applications: the two rewrites happen inside the same argument of `gS`, below `HAdd.hAdd`.
+The check covers every enclosing application, and again only `natZero ↦ 0` is refused.
+-/
+
+class XS (n : Nat)
+
+instance instXS : XS (natZero + natOne) where
+
+def gS (m : Nat) [XS m] : Nat := m
+
+theorem gS_eq {m} [XS m] : gS m = m := rfl
+
+/--
+warning: The simplifier did not apply the rewrite with natZero_def inside
+  gS (natZero + natOne)
+The instance argument
+  instXS
+would then not have the expected type at `.instances` transparency, and no usable replacement instance was found.
+
+Note: Disable this warning with `set_option warning.simp.mistypedInstance false`, or the whole check with `set_option backward.dsimp.preventMistypedInstances false`.
+-/
+#guard_msgs in
+example : gS (natZero + natOne) = 1 := by
+  dsimp only [natZero_def, natOne_def]
+  guard_target =ₛ gS (natZero + 1) = 1
+  rfl
+
+/-!
+The same with `simp`, which simplifies the argument of `gS` with `dsimp` because the instance
+argument depends on it. Afterwards `gS_eq` applies, and `natZero ↦ 0` is no longer refused.
+-/
+
+#guard_msgs in
+set_option warning.simp.mistypedInstance false in
+example : gS (natZero + natOne) = 1 := by
+  simp only [natZero_def, natOne_def, gS_eq]
+
+/-!
+Next candidate theorem: `natZero_def` is refused, and `rewrite?` continues with `natZero_two`, for
+whose result an instance exists.
+-/
+
+@[implicit_reducible]
+def natZero2 := 0
+
+theorem natZero_two : natZero = natZero2 := rfl
+
+class XN (n : Nat)
+
+instance instXN : XN natZero where
+instance instXN2 : XN natZero2 where
+
+def gN (m : Nat) [XN m] : Nat := m
+
+/--
+trace: [Meta.Tactic.simp.mistypedInstances] checking every step in the arguments of
+      gN natZero
+[Meta.Tactic.simp.mistypedInstances] refused the rewrite with natZero_def in
+      gN natZero
+    instance argument
+      instXN
+    has type
+      XN natZero
+    but would be expected to have type
+      XN 0
+[Meta.Tactic.simp.mistypedInstances] adopted resynthesized instance in
+      gN natZero
+    old instance
+      instXN
+    new instance
+      instXN2
+-/
+#guard_msgs in
+set_option warning.simp.mistypedInstance false in
+set_option trace.Meta.Tactic.simp.mistypedInstances true in
+example : gN natZero = 0 := by
+  dsimp only [natZero_def, natZero_two]
+  guard_target =ₛ gN natZero2 = 0
+  rfl
+
+/-!
+Sibling arguments: `X3` has no instance for `0 natZeroB natZeroC`, so the rewrite of the first
+argument is refused at first. After the second argument changed to `0`, `dsimp` visits the first
+argument again, and now an instance exists. The rewrite of the third argument stays refused.
+-/
+
+@[implicit_reducible]
+def natZeroB := 0
+
+@[implicit_reducible]
+def natZeroC := 0
+
+theorem natZeroB_def : natZeroB = 0 := rfl
+theorem natZeroC_def : natZeroC = 0 := rfl
+
+class X3 (a b c : Nat)
+
+instance instX3 : X3 natZero natZeroB natZeroC where
+instance instX3' : X3 natZero 0 natZeroC where
+instance instX3'' : X3 0 0 natZeroC where
+
+def g3 (a b c : Nat) [X3 a b c] : Nat := a + b + c
+
+/--
+warning: The simplifier did not apply the rewrite with natZero_def inside
+  g3 natZero natZeroB natZeroC
+The instance argument
+  instX3
+would then not have the expected type at `.instances` transparency, and no usable replacement instance was found.
+
+Note: Disable this warning with `set_option warning.simp.mistypedInstance false`, or the whole check with `set_option backward.dsimp.preventMistypedInstances false`.
+-/
+#guard_msgs in
+example : g3 natZero natZeroB natZeroC = 0 := by
+  dsimp only [natZero_def, natZeroB_def, natZeroC_def]
+  guard_target =ₛ g3 0 0 natZeroC = 0
+  rfl
+
+/-!
+Binders: the check also covers steps below a binder. The instance argument of `gF` depends on the
+whole function, and again only `natZero ↦ 0` is refused.
+-/
+
+class XF (f : Nat → Nat)
+
+instance instXF : XF (fun x => natZero + (natOne + x)) where
+
+def gF (f : Nat → Nat) [XF f] : Nat := f 0
+
+/--
+warning: The simplifier did not apply the rewrite with natZero_def inside
+  gF fun x => natZero + (natOne + x)
+The instance argument
+  instXF
+would then not have the expected type at `.instances` transparency, and no usable replacement instance was found.
+
+Note: Disable this warning with `set_option warning.simp.mistypedInstance false`, or the whole check with `set_option backward.dsimp.preventMistypedInstances false`.
+-/
+#guard_msgs in
+example : gF (fun x => natZero + (natOne + x)) = 1 := by
+  dsimp only [natZero_def, natOne_def]
+  guard_target =ₛ gF (fun x => natZero + (1 + x)) = 1
+  rfl
+
+/-!
+Adoption below a binder: the instance that `dsimp` adopts for `gV` mentions the bound variable, and
+the instance that it adopts for `gF` belongs to the rebuilt function. The rewrite `natZeroB ↦ 0`
+is refused, because `XF` has no instance for its result.
+-/
+
+class XV (n m : Nat)
+
+instance instXV (m : Nat) : XV natZero m where
+instance instXV0 (m : Nat) : XV 0 m where
+
+def gV (n m : Nat) [XV n m] : Nat := n + m
+
+instance instXFV : XF (fun x => gV natZero x + natZeroB) where
+instance instXFV0 : XF (fun x => gV 0 x + natZeroB) where
+
+#guard_msgs in
+set_option warning.simp.mistypedInstance false in
+example : gF (fun x => gV natZero x + natZeroB) = 0 := by
+  dsimp only [natZero_def, natZeroB_def]
+  guard_target =ₛ gF (fun x => gV 0 x + natZeroB) = 0
+  rfl
+
+/-!
+An argument that `simp` rewrites with a proof stays rewritten when the rewrite of another argument
+is refused. Here `simp` rewrites `k + 0` with `Nat.add_zero`, and only `natZero ↦ 0` is refused.
+-/
+
+def gK (m : Nat) [X m] (k : Nat) : Nat := k
+
+/--
+warning: The simplifier did not apply the rewrite with natZero_def inside
+  gK natZero (k + 0)
+The instance argument
+  instXNatZero
+would then not have the expected type at `.instances` transparency, and no usable replacement instance was found.
+
+Note: Disable this warning with `set_option warning.simp.mistypedInstance false`, or the whole check with `set_option backward.dsimp.preventMistypedInstances false`.
+-/
+#guard_msgs in
+example (k : Nat) : gK natZero (k + 0) = k := by
+  simp only [natZero_def, Nat.add_zero]
+  guard_target =ₛ gK natZero k = k
   rfl

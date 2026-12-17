@@ -139,6 +139,13 @@ structure Context where
   transformations that preserve definitional equality.
   -/
   inDSimp : Bool := false
+  /--
+  Set only while `backward.dsimp.preventMistypedInstances` simplifies an argument again because an
+  instance argument of an enclosing application stopped matching (see `Simp.ResynthInstances`).
+  `rewrite?` calls it for a definitional rewrite with the term, its rewritten form and the cause of
+  the rewrite, and tries the next candidate theorem when it returns `false`.
+  -/
+  rewriteGuard? : Option (Expr → Expr → MessageData → MetaM Bool) := none
   deriving Inhabited
 
 /--
@@ -221,6 +228,10 @@ def Context.setAutoUnfold (c : Context) : Context :=
 def Context.setFailIfUnchanged (c : Context) (flag : Bool) : Context :=
   { c with config.failIfUnchanged := flag }
 
+def Context.setRewriteGuard (c : Context)
+    (guard? : Option (Expr → Expr → MessageData → MetaM Bool)) : Context :=
+  { c with rewriteGuard? := guard? }
+
 def Context.setMemoize (c : Context) (flag : Bool) : Context :=
   { c with config.memoize := flag }
 
@@ -272,6 +283,8 @@ structure State where
   usedTheorems : UsedSimps := {}
   numSteps     : Nat := 0
   diag         : Diagnostics := {}
+  /-- Theorem applied by the most recent rewrite; only tracked while `Context.resynthInstances` is set. -/
+  lastThm?     : Option Origin := none
   /-- Whether `backward.dsimp.preventMistypedInstances` already warned about a refused rewrite in this run. -/
   resynthWarned : Bool := false
 
@@ -328,8 +341,10 @@ opaque dsimp (e : Expr) : SimpM Expr
 
 @[inline] def modifyDiag (f : Diagnostics → Diagnostics) : SimpM Unit := do
   if (← isDiagnosticsEnabled) then
-    modify fun { cache, congrCache, dsimpCache, usedTheorems, numSteps, diag, resynthWarned } =>
-      { cache, congrCache, dsimpCache, usedTheorems, numSteps, diag := f diag, resynthWarned }
+    modify fun { cache, congrCache, dsimpCache, usedTheorems, numSteps, diag, lastThm?,
+                 resynthWarned } =>
+      { cache, congrCache, dsimpCache, usedTheorems, numSteps, diag := f diag, lastThm?,
+        resynthWarned }
 
 /--
 Result type for a simplification procedure. We have `pre` and `post` simplification procedures.
@@ -545,6 +560,8 @@ def recordTriedSimpTheorem (thmId : Origin) : SimpM Unit := do
     { s with triedThmCounter := s.triedThmCounter.insert thmId cNew }
 
 def recordSimpTheorem (thmId : Origin) : SimpM Unit := do
+  if (← readThe Simp.Context).resynthInstances then
+    modify fun s => { s with lastThm? := some thmId }
   modifyDiag fun s =>
     let cNew := if let some c := s.usedThmCounter.find? thmId then c + 1 else 1
     { s with usedThmCounter := s.usedThmCounter.insert thmId cNew }

@@ -18,13 +18,9 @@ def f (a : Nat) [inst : C a] : Nat := inst.v
 /-! By default, `dsimp` refuses the rewrite. -/
 
 /--
-warning: The simplifier did not simplify the argument
-  myid x
-to
-  x
-inside
+warning: The simplifier did not apply a simplification step with myid inside
   f (myid x)
-because the instance argument
+The instance argument
   instC (myid x)
 would then not have the expected type at `.instances` transparency, and no usable replacement instance was found.
 

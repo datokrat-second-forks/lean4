@@ -233,6 +233,17 @@ def tryMatchEqTheorem? (info : MatcherInfo) (e : Expr) (thm : SimpTheorem) : Sim
     tryTheoremCore lhs xs bis val type e thm (eNumArgs - info.arity)
 
 /--
+Whether `rewrite?` may rewrite `e` to `eNew` with `thm`. Always `true`, except while
+`backward.dsimp.preventMistypedInstances` simplifies an argument again with every step checked
+(`Simp.Context.rewriteGuard?`). The guard only sees the definitional rewrites of `dsimp`, not the
+rewrites of a nested `simp` call, for example in a discharger.
+-/
+private def admitsRewrite (e eNew : Expr) (thm : SimpTheorem) (rflOnly : Bool) : SimpM Bool := do
+  unless rflOnly do return true
+  let some guard := (← getContext).rewriteGuard? | return true
+  guard e eNew m!"the rewrite with {← ppOrigin thm.origin}"
+
+/--
 Remark: the parameter tag is used for creating trace messages. It is irrelevant otherwise.
 -/
 def rewrite? (e : Expr) (s : SimpTheoremTree) (erased : PHashSet Origin) (tag : String) (rflOnly : Bool) : SimpM (Option Result) := do
@@ -263,6 +274,7 @@ where
                 logWarning m!"theorem {thm.proof} is no longer rfl"
             continue
         if let some result ← tryTheoremWithExtraArgs? e thm numExtraArgs then
+          unless ← admitsRewrite e result.expr thm rflOnly do continue
           trace[Debug.Meta.Tactic.simp] "rewrite result {e} => {result.expr}"
           if rflOnly && !thm.rfl && thm.backwardRfl then
             trace[Meta.Tactic.simp.backwardDefEq]
@@ -294,6 +306,7 @@ where
             let lhsNumArgs := lhs.getAppNumArgs
             tryTheoremCore lhs xs bis val type e thm (numArgs - lhsNumArgs)
           if let some result := result? then
+            unless ← admitsRewrite e result.expr thm rflOnly do continue
             trace[Debug.Meta.Tactic.simp] "rewrite result {e} => {result.expr}"
             if rflOnly && !thm.rfl && thm.backwardRfl then
               trace[Meta.Tactic.simp.backwardDefEq]
