@@ -158,13 +158,8 @@ private structure GuardState where
   numRefusals : Nat := 0
   /-- The first refusal, for the warning. -/
   refusal? : Option MessageData := none
-  /-- The number of visited subterms, bounded by `Simp.Config.maxSteps`. -/
-  numVisits : Nat := 0
 
 private abbrev GuardRef := IO.Ref GuardState
-
-builtin_initialize guardBudgetExceptionId : InternalExceptionId ←
-  registerInternalExceptionId `Lean.Meta.Simp.resynthGuardBudget
 
 /--
 Rebuilds the levels `frames[0:i]` around the term `cur`, innermost first. At every application,
@@ -288,10 +283,6 @@ checks every step against the enclosing levels. Mirrors `transformWithCache` wit
 private partial def visit (ref : GuardRef) (steps : DSimpSteps) (e : Expr) : SimpM Expr :=
   withIncRecDepth do
   checkSystem "simp"
-  let s ← ref.get
-  if s.numVisits ≥ (← getConfig).maxSteps then
-    throw (.internal guardBudgetExceptionId)
-  ref.set { s with numVisits := s.numVisits + 1 }
   match ← guardedStep ref steps.pre e (isPre := true) with
   | .done e => return e
   | .visit e => visit ref steps e
@@ -443,28 +434,22 @@ private def resetDependencies (infos : Array ParamInfo) (origArgs newArgs : Arra
 Phase 2 for the application `e`, whose arguments changed from `origArgs` to `newArgs` and for which
 `fixInstanceArgs` found an instance argument without a usable replacement. Simplifies the changed
 arguments that candidate instance arguments depend on again from their original values, with every
-step checked, and returns the new arguments. Returns `none` if the step budget is exhausted.
+step checked, and returns the new arguments.
 -/
 private def resimplifyGuarded (steps : DSimpSteps) (e f : Expr) (infos : Array ParamInfo)
-    (origArgs newArgs : Array Expr) : SimpM (Option (Array Expr)) := do
+    (origArgs newArgs : Array Expr) : SimpM (Array Expr) := do
   let (args, reset) ← resetDependencies infos origArgs newArgs
   -- `dsimp` visits the positions put back, except instance arguments it skips.
   let positions := reset.filter fun i => !(steps.skipInstances && infos[i]!.isInstance)
   trace[Meta.Tactic.simp.mistypedInstances] "checking every step in the arguments of{indentExpr e}"
   let ref ← IO.mkRef ({} : GuardState)
   discard <| pushFrame ref (.app e f (← inferType f) infos args none)
-  try
-    withTheReader Simp.Context (·.setRewriteGuard (rewriteGuard ref)) <| withInDSimp do
-      visitArgs ref steps 0 positions
-  catch ex =>
-    let .internal id _ := ex | throw ex
-    unless id == guardBudgetExceptionId do throw ex
-    trace[Meta.Tactic.simp.mistypedInstances] "step budget exhausted in{indentExpr e}"
-    return none
+  withTheReader Simp.Context (·.setRewriteGuard (rewriteGuard ref)) <| withInDSimp do
+    visitArgs ref steps 0 positions
   if let some msg := (← ref.get).refusal? then
     warnRefusal msg
   let .app _ _ _ _ args _ := (← ref.get).frames[0]! | unreachable!
-  return some args
+  return args
 where
   warnRefusal (msg : MessageData) : SimpM Unit := do
     unless (← get).resynthWarned do
@@ -477,8 +462,10 @@ where
 /--
 Keeps the instance arguments of the application `orig` usable after its arguments changed to those
 of `new`: phase 1, and phase 2 if phase 1 finds an instance argument without a usable replacement.
-If even phase 2 leaves such an argument (for example because its step budget ran out), puts back
-the original values of all changed arguments that instance arguments depend on.
+Phase 2 starts from the original values of the arguments it puts back and keeps only checked steps.
+It can still leave an instance argument without a usable replacement if `isDefEq` cannot compare
+an argument with its original value, for example because of metavariables that are not assignable
+inside the check.
 
 All changes are definitional, so a proof of `orig = new` remains valid for the result. `steps` only
 runs if phase 2 starts.
@@ -496,11 +483,13 @@ private def fixInstanceArgsOfApp (steps : SimpM DSimpSteps) (orig new : Expr) : 
   if let .ok args ← fixInstanceArgs orig fType infos newArgs (changedFrom newArgs) then
     return mkAppN f args
   -- Phase 2, entered only because an instance argument has no usable replacement.
-  if let some args ← resimplifyGuarded (← steps) orig f infos origArgs newArgs then
-    if let .ok args ← fixInstanceArgs orig fType infos args (changedFrom args) then
-      return mkAppN f args
-  -- Safety net: the original arguments are consistent.
-  return mkAppN f (← resetDependencies infos origArgs newArgs).1
+  let args ← resimplifyGuarded (← steps) orig f infos origArgs newArgs
+  match ← fixInstanceArgs orig fType infos args (changedFrom args) with
+  | .ok args => return mkAppN f args
+  | .error b =>
+    trace[Meta.Tactic.simp.mistypedInstances] "instance argument still without a usable \
+      replacement after checking every step in{indentExpr orig}\ninstance argument{indentExpr b.inst}"
+    return mkAppN f args
 
 /-- `backward.dsimp.preventMistypedInstances` for the result `r` of simplifying the application `e` with `simp`. -/
 def fixResynthInstances (steps : SimpM DSimpSteps) (e : Expr) (r : Result) : SimpM Result := do
