@@ -28,7 +28,7 @@ the expected type and adopt the resynthesized instance in place of the original 
 at implicit transparency, and refuse the rewrite otherwise. See `Simp.ResynthInstances`.
 -/
 register_builtin_option backward.dsimp.preventMistypedInstances : Bool := {
-    defValue := false
+    defValue := true
     descr    := "check instance arguments after definitional rewrites of the arguments they \
       depend on; adopt a resynthesized instance when possible, refuse the rewrite otherwise"
   }

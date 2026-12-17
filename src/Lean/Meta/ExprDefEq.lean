@@ -72,8 +72,8 @@ for `{..}` binders, and synthetic opaque ones such as `?_` and postponed tactic 
 This option only has an effect when `backward.isDefEq.respectTransparency.types` is `true`.
 -/
 register_builtin_option backward.isDefEq.preventMistypedInstances : Bool := {
-  defValue := false
-  descr    := "if true, cap transparency at `.instances` when checking the type \
+  defValue := true
+  descr    := "if true (the default), cap transparency at `.instances` when checking the type \
   of an assignment to a metavariable whose type is a class"
 }
 

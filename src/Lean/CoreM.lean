@@ -218,7 +218,7 @@ def ofOptions (opts : Options) : OptionFlags :=
       flag (getB `smartUnfolding true) 0x080 |||
       flag (getB `backward.isDefEq.throwOnStuckAfterApp false) 0x100 |||
       flag (diagnostics.get opts) 0x200 |||
-      flag (getB `backward.isDefEq.preventMistypedInstances false) 0x400 }
+      flag (getB `backward.isDefEq.preventMistypedInstances true) 0x400 }
 
 end OptionFlags
 

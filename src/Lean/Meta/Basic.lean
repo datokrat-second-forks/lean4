@@ -663,7 +663,7 @@ structure SavedState where
   deriving Nonempty
 
 register_builtin_option warn.repeatedInstanceRejections : Nat := {
-  defValue := 0
+  defValue := 64
   descr    := "warn at the end of a declaration about each assignment to an instance metavariable \
     that `isDefEq` rejected at least this many times (0: never); only while \
     `backward.isDefEq.preventMistypedInstances` is on"
