@@ -14,6 +14,7 @@ which differs between toolchain branches.
 -- The defaults that the strict instance checks will have once they are enabled.
 set_option backward.isDefEq.preventMistypedInstances true
 set_option backward.dsimp.preventMistypedInstances true
+set_option warn.repeatedInstanceRejections 64
 
 set_option backward.dsimp.preventMistypedInstances true
 

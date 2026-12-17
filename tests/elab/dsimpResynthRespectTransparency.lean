@@ -9,6 +9,7 @@ Here `dsimp only [myid]` rewrites the explicit argument `myid x` of `instC`. The
 -- The defaults that the strict instance checks will have once they are enabled.
 set_option backward.isDefEq.preventMistypedInstances true
 set_option backward.dsimp.preventMistypedInstances true
+set_option warn.repeatedInstanceRejections 64
 
 class C (n : Nat) where v : Nat
 instance instC (n : Nat) : C n := ⟨0⟩
