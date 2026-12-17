@@ -530,6 +530,7 @@ private partial def dsimpImpl (e : Expr) : SimpM Expr := do
       (skipInstances := !cfg.instances)
       (pre := pre)
       (post := post)
+      (postApp := fixResynthInstancesD)
 
 def visitFn (e : Expr) : SimpM Result := do
   let f := e.getAppFn
@@ -664,7 +665,11 @@ def simpApp (e : Expr) : SimpM Result := do
     -- Recall that we fold "orphan" kernel Nat literals `n` into `OfNat.ofNat n`
     return { expr := e }
   else
-    congr e
+    let r ← congr e
+    -- All argument-wise rebuilds (`simpAppUsingCongr`, `congrArgs`, `tryAutoCongrTheorem?`)
+    -- flow through here, so one fix-up covers them.
+    let r ← fixResynthInstances e r
+    return r
 
 def simpStep (e : Expr) : SimpM Result := do
   match e with
