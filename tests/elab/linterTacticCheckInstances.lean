@@ -1,10 +1,5 @@
 module
 
--- The defaults that the strict instance checks will have once they are enabled.
-set_option backward.isDefEq.preventMistypedInstances true
-set_option backward.dsimp.preventMistypedInstances true
-set_option warn.repeatedInstanceRejections 64
-
 structure S where
   decls : Array Nat
 

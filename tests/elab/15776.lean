@@ -6,6 +6,10 @@ auxiliary one (pruning `?i x := ?n` under a binder, or restricting the local con
 auxiliary metavariable inherits the instance-typed mark.
 -/
 
+/-! The stock tests: the instance-typed mark decides, as with the option off. -/
+section Stock
+set_option backward.isDefEq.preventMistypedInstances false
+
 namespace Pruning
 
 /-!
@@ -197,6 +201,8 @@ set_option backward.isDefEq.respectTransparency.instanceSearchTypes true in
 run_meta selfThenAssign
 
 end MVarSelf
+
+end Stock
 
 /-!
 The same tests with `backward.isDefEq.preventMistypedInstances`, which decides by the type of a

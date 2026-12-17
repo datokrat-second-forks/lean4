@@ -4,11 +4,6 @@ Regression test for #14949: unification must not assign an instance to an instan
 metavariable when the types of the two agree only after unfolding a type synonym.
 -/
 
--- The defaults that the strict instance checks will have once they are enabled.
-set_option backward.isDefEq.preventMistypedInstances true
-set_option backward.dsimp.preventMistypedInstances true
-set_option warn.repeatedInstanceRejections 64
-
 /-! The projection `(?inst).toA =?= i.toA` must not assign `?inst := i` when `?inst : B (Syn Nat)`
 and `i : B Nat`, also when `Syn` is `implicit_reducible`. The synonym `Syn Nat` has its own
 instance, and that instance has a different `toA` field. -/

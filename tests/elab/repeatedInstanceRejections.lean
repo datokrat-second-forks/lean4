@@ -6,11 +6,6 @@ rejects `?d := instD2`. The layers `L (k+1) := L k + L k` make `isDefEq` retry t
 comparison, and with it the same rejected assignment, many times.
 -/
 
--- The defaults that the strict instance checks will have once they are enabled.
-set_option backward.isDefEq.preventMistypedInstances true
-set_option backward.dsimp.preventMistypedInstances true
-set_option warn.repeatedInstanceRejections 64
-
 set_option warn.classDefReducibility false
 
 class B (α : Type) where n : Nat
