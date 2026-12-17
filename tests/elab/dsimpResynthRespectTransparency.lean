@@ -14,11 +14,11 @@ def f (a : Nat) [inst : C a] : Nat := inst.v
 /-! By default, `dsimp` refuses the rewrite. -/
 
 /--
-warning: A rewrite with myid changed an argument of
+warning: The simplifier did not apply a simplification step with myid inside
   f (myid x)
 The instance argument
   instC (myid x)
-then does not have the expected type at `.instances` transparency, and no usable replacement instance was found. The rewrite was not applied here.
+would then not have the expected type at `.instances` transparency, and no usable replacement instance was found.
 
 Note: Disable this warning with `set_option warning.simp.mistypedInstance false`, or the whole check with `set_option backward.dsimp.preventMistypedInstances false`.
 ---

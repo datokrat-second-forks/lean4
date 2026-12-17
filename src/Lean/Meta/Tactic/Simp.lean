@@ -10,6 +10,7 @@ public import Lean.Meta.Tactic.Simp.SimpTheorems
 public import Lean.Meta.Tactic.Simp.SimpCongrTheorems
 public import Lean.Meta.Tactic.Simp.Types
 public import Lean.Meta.Tactic.Simp.Main
+public import Lean.Meta.Tactic.Simp.ResynthInstances
 public import Lean.Meta.Tactic.Simp.Rewrite
 public import Lean.Meta.Tactic.Simp.SimpAll
 public import Lean.Meta.Tactic.Simp.Simproc

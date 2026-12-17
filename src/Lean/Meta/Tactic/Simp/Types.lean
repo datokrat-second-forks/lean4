@@ -25,7 +25,7 @@ register_builtin_option backward.dsimp.instances : Bool := {
 After a definitional rewrite of an argument, check the instance arguments whose types depend on
 it at `.instances` transparency. If one of the checks fails, attempt to synthesize an instance of
 the expected type and adopt the resynthesized instance in place of the original one if it is defeq
-at implicit transparency, and refuse the rewrite otherwise. See `Simp.resynthInstanceArgs`.
+at implicit transparency, and refuse the rewrite otherwise. See `Simp.ResynthInstances`.
 -/
 register_builtin_option backward.dsimp.preventMistypedInstances : Bool := {
     defValue := true
@@ -139,6 +139,13 @@ structure Context where
   transformations that preserve definitional equality.
   -/
   inDSimp : Bool := false
+  /--
+  Set only while `backward.dsimp.preventMistypedInstances` simplifies an argument again because an instance argument
+  of an enclosing application stopped matching (see `Simp.ResynthInstances`). `rewrite?` calls it for
+  a definitional rewrite with the term, its rewritten form and the cause of the rewrite, and tries
+  the next candidate theorem when it returns `false`.
+  -/
+  rewriteGuard? : Option (Expr → Expr → MessageData → MetaM Bool) := none
   deriving Inhabited
 
 /--
@@ -221,6 +228,10 @@ def Context.setAutoUnfold (c : Context) : Context :=
 def Context.setFailIfUnchanged (c : Context) (flag : Bool) : Context :=
   { c with config.failIfUnchanged := flag }
 
+def Context.setRewriteGuard (c : Context)
+    (guard? : Option (Expr → Expr → MessageData → MetaM Bool)) : Context :=
+  { c with rewriteGuard? := guard? }
+
 def Context.setMemoize (c : Context) (flag : Bool) : Context :=
   { c with config.memoize := flag }
 
@@ -283,7 +294,7 @@ structure State where
   `Context.resynthInstances` is set.
   -/
   lastThm?     : Option Origin := none
-  /-- Whether `resynthInstanceArgs` already warned about a refused rewrite in this run. -/
+  /-- Whether `backward.dsimp.preventMistypedInstances` already warned about a refused rewrite in this run. -/
   resynthWarned : Bool := false
 
 structure Stats where
@@ -677,151 +688,6 @@ where
       elimDummyEqRec e.appFn!.appFn!.appArg!
     else
       e
-
-/-- The binder domain of the `j`-th argument of `fType`, instantiated with `args[0..j-1]`. -/
-private def instantiatedBinderDomain? (fType : Expr) (args : Array Expr) (j : Nat) :
-    SimpM (Option Expr) := do
-  let mut t := fType
-  for i in [0:j] do
-    t ← whnfD t
-    let .forallE _ _ b _ := t | return none
-    t := b.instantiate1 args[i]!
-  t ← whnfD t
-  let .forallE _ d _ _ := t | return none
-  return some d
-
-/--
-Check the instance arguments of `f` after its arguments changed from `origArgs` to `args0`.
-An instance argument whose type depends on a changed argument is checked against its new binder
-domain with `isInstanceTypeDefEq` (at `.instances` transparency, binder types of instance families
-excepted); types exempted by `toleratesMistypedInstanceType` (a class marked
-`@[tolerate_mistyped_instances]`, or a proposition) are skipped. Explicit arguments of class type count as
-instance arguments. On a mismatch, synthesize an instance of the new domain and adopt it if it is
-defeq to the old instance at `.implicit` transparency; otherwise revert the changed arguments the
-instance depends on, i.e. refuse those rewrites.
-
-The arguments an instance depends on are only ever changed definitionally (they have forward
-dependencies, so `simp` cannot rewrite them with a proof), which makes both adoption and
-reversion transparent to an already-built `Result.proof?`. `e` is the original application, used
-for messages. See `backward.dsimp.preventMistypedInstances`.
--/
-def resynthInstanceArgs (e f : Expr) (origArgs args0 : Array Expr) : SimpM (Array Expr) := do
-  let infos := (← getFunInfoNArgs f args0.size).paramInfo
-  let n := min (min infos.size args0.size) origArgs.size
-  -- Explicit parameters are candidates as well; whether their type is a class is decided once the
-  -- binder domain is instantiated.
-  let isCandidate (info : ParamInfo) : Bool :=
-    info.isInstance || info.binderInfo.isExplicit
-  let mut relevant := false
-  for j in [0:n] do
-    if isCandidate infos[j]! && infos[j]!.backDeps.any (fun i => i < n && args0[i]! != origArgs[i]!) then
-      relevant := true
-      break
-  unless relevant do return args0
-  let fType ← inferType f
-  let mut args := args0
-  let mut rounds := 0
-  repeat
-    rounds := rounds + 1
-    if rounds > n + 1 then break
-    let mut dirty := false
-    for j in [0:n] do
-      let info := infos[j]!
-      unless isCandidate info do continue
-      unless info.backDeps.any (fun i => i < n && args[i]! != origArgs[i]!) do continue
-      let some expected ← instantiatedBinderDomain? fType args j | continue
-      match ← isClass? expected with
-      | some className => if (← toleratesMistypedInstanceType className expected) then continue
-      | none => unless info.isInstance do continue
-      let instOld := args[j]!
-      let actual ← inferType instOld
-      if ← withNewMCtxDepth <| (try isInstanceTypeDefEq expected actual catch _ => pure false) then
-        continue
-      let adopt? : Option Expr ← withNewMCtxDepth do
-        let inst'? ← try
-            match ← trySynthInstance expected with
-            | .some v => pure (some v)
-            | _ => pure none
-          catch _ => pure none
-        match inst'? with
-        | some inst' =>
-          -- Compare as `isDefEq` compares an instance-implicit argument: at `.implicit`, or at
-          -- `.default` under `backward.isDefEq.respectTransparency false`.
-          let mode := if (← getOptionFlags).respectTransparency then .implicit else .default
-          if ← withTransparency mode <| isDefEqGuarded instOld inst' then
-            pure (some inst')
-          else
-            pure none
-        | none => pure none
-      match adopt? with
-      | some inst' =>
-        if inst' != instOld then
-          trace[Meta.Tactic.simp.mistypedInstances] "adopted resynthesized instance \
-            in{indentExpr e}\nold instance{indentExpr instOld}\nnew instance{indentExpr inst'}"
-          args := args.set! j inst'
-          dirty := true
-      | none =>
-        -- Refuse: revert the changed arguments this instance depends on, and reset instance
-        -- arguments that depend on the reverted positions.
-        let mut reverted : Array Nat := #[]
-        for i in info.backDeps do
-          if i < n && args[i]! != origArgs[i]! then
-            -- Guard: reverting is only sound for definitional changes.
-            if ← withNewMCtxDepth <| withDefault <| isDefEqGuarded args[i]! origArgs[i]! then
-              args := args.set! i origArgs[i]!
-              reverted := reverted.push i
-        unless reverted.isEmpty do
-          for k in [0:n] do
-            if isCandidate infos[k]! && infos[k]!.backDeps.any reverted.contains
-                && args[k]! != origArgs[k]!
-                && (infos[k]!.isInstance || (← isClass? (← inferType origArgs[k]!)).isSome) then
-              if ← withNewMCtxDepth <| withDefault <| isDefEqGuarded args[k]! origArgs[k]! then
-                args := args.set! k origArgs[k]!
-          dirty := true
-          trace[Meta.Tactic.simp.mistypedInstances] "refused rewrite in{indentExpr e}\n\
-            instance argument{indentExpr instOld}\nhas type{indentExpr actual}\n\
-            but is expected to have type{indentExpr expected}"
-          unless (← get).resynthWarned do
-            modify fun s => { s with resynthWarned := true }
-            if warning.simp.mistypedInstance.get (← getOptions) then
-              let cause ← match (← get).lastThm? with
-                | some thm => do pure m!"A rewrite with {← ppOrigin thm}"
-                | none     => pure m!"A rewrite"
-              logWarning <| m!"{cause} changed an argument of{indentExpr e}\n\
-                The instance argument{indentExpr instOld}\nthen does not have the expected \
-                type at `.instances` transparency, and no usable replacement instance was \
-                found. The rewrite was not applied here." ++
-                .note m!"Disable this warning with `set_option \
-                  warning.simp.mistypedInstance false`, or the whole check with `set_option \
-                  backward.dsimp.preventMistypedInstances false`."
-    unless dirty do break
-  return args
-
-/--
-Apply `resynthInstanceArgs` to the result of simplifying the application `e`. The reverted or
-adopted arguments are defeq to the ones they replace, so `r.proof?` remains valid.
--/
-def fixResynthInstances (e : Expr) (r : Result) : SimpM Result := do
-  unless (← readThe Simp.Context).resynthInstances do return r
-  let eNew := r.expr
-  unless e.isApp && eNew.isApp && eNew.getAppNumArgs == e.getAppNumArgs do return r
-  let origArgs := e.getAppArgs
-  let newArgs := eNew.getAppArgs
-  if origArgs == newArgs then return r
-  let fixed ← resynthInstanceArgs e eNew.getAppFn origArgs newArgs
-  if fixed == newArgs then return r
-  return { r with expr := mkAppN eNew.getAppFn fixed }
-
-/-- `fixResynthInstances` for `dsimp`'s application rebuild. -/
-def fixResynthInstancesD (orig new : Expr) : SimpM Expr := do
-  unless (← readThe Simp.Context).resynthInstances do return new
-  unless orig.isApp && new.isApp && new.getAppNumArgs == orig.getAppNumArgs do return new
-  let origArgs := orig.getAppArgs
-  let newArgs := new.getAppArgs
-  if origArgs == newArgs then return new
-  let fixed ← resynthInstanceArgs orig new.getAppFn origArgs newArgs
-  if fixed == newArgs then return new
-  return mkAppN new.getAppFn fixed
 
 /--
 Given a simplified function result `r` and arguments `args`, simplify arguments using `simp` and `dsimp`.

@@ -15,6 +15,7 @@ import Lean.Linter.Init
 import Lean.Meta.HaveTelescope
 import Lean.PrettyPrinter
 import Lean.ExtraModUses
+import Lean.Meta.Tactic.Simp.ResynthInstances
 public section
 namespace Lean.Meta
 namespace Simp
@@ -516,22 +517,32 @@ Auxiliary `dsimproc` for not visiting `Char` literal subterms.
 -/
 private def doNotVisitCharLit : DSimproc := doNotVisit isCharLit ``Char.ofNat
 
+/-- The steps of `dsimp`, shared with the guarded resimplification of `backward.dsimp.preventMistypedInstances`. -/
+private def dsimpSteps : SimpM DSimpSteps := do
+  let cfg ← getConfig
+  let m ← getMethods
+  return {
+    pre := m.dpre >> doNotVisitOfNat >> doNotVisitOfScientific >> doNotVisitCharLit >> doNotVisitProofs
+    post := m.dpost >> dsimpReduce
+    usedLetOnly := cfg.zeta || cfg.zetaUnused
+    skipInstances := !cfg.instances }
+
 set_option compiler.exportBorrowAnnotation true in
 @[export lean_dsimp]
 private partial def dsimpImpl (e : Expr) : SimpM Expr := do
-  let cfg ← getConfig
-  unless cfg.dsimp do
+  unless (← getConfig).dsimp do
     return e
-  let m ← getMethods
-  let pre := m.dpre >> doNotVisitOfNat >> doNotVisitOfScientific >> doNotVisitCharLit >> doNotVisitProofs
-  let post := m.dpost >> dsimpReduce
+  let steps ← dsimpSteps
+  -- A `dsimproc` can run `dsimp` on other terms; the guard of `backward.dsimp.preventMistypedInstances` does not
+  -- apply to them.
+  withTheReader Simp.Context (·.setRewriteGuard none) do
   withInDSimpWithCache fun cache => do
     transformWithCache e cache
-      (usedLetOnly := cfg.zeta || cfg.zetaUnused)
-      (skipInstances := !cfg.instances)
-      (pre := pre)
-      (post := post)
-      (postApp := fixResynthInstancesD)
+      (usedLetOnly := steps.usedLetOnly)
+      (skipInstances := steps.skipInstances)
+      (pre := steps.pre)
+      (post := steps.post)
+      (postApp := fixResynthInstancesD (pure steps))
 
 def visitFn (e : Expr) : SimpM Result := do
   let f := e.getAppFn
@@ -695,7 +706,7 @@ def simpApp (e : Expr) : SimpM Result := do
     let r ← congr e
     -- All argument-wise rebuilds (`simpAppUsingCongr`, `congrArgs`, `tryAutoCongrTheorem?`)
     -- flow through here, so one fix-up covers them.
-    let r ← fixResynthInstances e r
+    let r ← fixResynthInstances dsimpSteps e r
     -- Check here rather than once per simplified subterm: congruence is what leaves an instance
     -- argument behind, and a `post` rewrite may well repair the result before it is cached.
     if (← get).checkInstanceArgs && r.expr != e then
