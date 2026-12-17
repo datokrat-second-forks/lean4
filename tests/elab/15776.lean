@@ -206,6 +206,7 @@ auxiliary metavariables are checked because of their type.
 
 section ByType
 set_option backward.isDefEq.preventMistypedInstances true
+set_option warn.repeatedInstanceRejections 64
 
 namespace PruningByType
 
